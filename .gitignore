@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.vercel/
+.env*
+*.tsbuildinfo
+next-env.d.ts
+work/
+euno-private-invitations.csv
+euno-gift-ownership.csv
+Euno-Organizer-Setup.txt

@@ -1,0 +1,47 @@
+.board-euno {
+  position: relative;
+  display: inline-block;
+  width: var(--euno-size);
+  aspect-ratio: 1;
+  line-height: 0;
+}
+.board-euno-figure {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: var(--euno-motion);
+  transform-origin: 48% 91%;
+  transition: transform 100ms linear;
+}
+/* Keep the doorway fixed as Euno peeks around it. The layers use the same print. */
+.board-euno[data-action="track"] .board-euno-figure {
+  clip-path: inset(0 0 0 35%);
+  transform-origin: 35% 86%;
+}
+.board-euno-door {
+  position: absolute;
+  inset: 0;
+  background: url("/assets/euno-watching.webp") center / contain no-repeat;
+  clip-path: inset(0 64.8% 0 0);
+  pointer-events: none;
+}
+.board-euno[data-action="attend"] .board-euno-figure {
+  animation: euno-salute 850ms ease-out both;
+}
+@keyframes euno-salute {
+  0%, 100% { transform: none; }
+  32% { transform: translateY(1%) rotate(-3.5deg); }
+  70% { transform: translateY(-1%) rotate(1.2deg); }
+}
+.board-euno[data-paused] .board-euno-figure {
+  animation-play-state: paused;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-euno[data-action] .board-euno-figure {
+    transform: none;
+    transition: none;
+    animation: none;
+  }
+}

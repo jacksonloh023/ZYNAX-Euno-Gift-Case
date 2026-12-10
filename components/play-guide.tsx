@@ -1,0 +1,96 @@
+"use client";
+
+import {RoundRehearsal} from "./round-rehearsal";
+import "./play-guide.css";
+
+type GuideProps = {
+  returnLabel?: string;
+  onReturn?: () => void;
+  maxRounds?: number;
+  finalSeconds?: number;
+};
+
+const screens = [
+  {kind: "phone", title: "My board", detail: "Sign in on your phone with your player code. My case holds your roll button, gift and secret cards. Open Gift holders to look up a number."},
+  {kind: "screen", title: "Live board", detail: "Follow the same roll on the projector. Watch for the detective’s name, the landing space and any revealed gift. On your own screen, select My board to return."},
+  {kind: "desk", title: "Host desk", detail: "The host calls each turn, can pause the clock, and confirms Pass or Fail after an answer. Wait for that verdict before moving on."},
+] as const;
+
+const spaces = [
+  {kind: "vault", icon: "gift", name: "Evidence vault", action: "Read your gift number.", detail: "Landing here reveals your assigned gift. Your name and number appear together on the live board."},
+  {kind: "clue", icon: "clue", name: "Clue challenge", action: "Answer aloud.", detail: "Give the host your answer before time runs out. A confirmed Pass reveals your gift. A Fail leaves it sealed until a later turn or recovery."},
+  {kind: "lead", icon: "lead", name: "Mystery lead", action: "Check your secret cards.", detail: "Draw a Steal or Firewall if you have a free slot. You can hold two cards. Only you and the host can see your hand."},
+] as const;
+
+export function PlayGuide({returnLabel = "Back to briefing", onReturn, maxRounds, finalSeconds}: GuideProps) {
+  const roundLimit = maxRounds === undefined ? "The default round limit is 5." : `The round limit for this game is ${maxRounds}.`;
+  const windowLength = finalSeconds === undefined ? "120 seconds by default" : `${finalSeconds} seconds in this game`;
+  return (
+    <article className="play-guide" aria-labelledby="play-guide-title">
+      <header className="guide-masthead">
+        <div className="guide-mast-copy">
+          <p className="guide-case-title">The Christmas Gift Case</p>
+          <h1 id="play-guide-title">How to play</h1>
+          <p className="guide-intro">Find your gift, follow the clues and choose whether to make a swap. Try a round with Euno before you join the room.</p>
+          <nav aria-label="How to play shortcuts" className="guide-actions">
+            <a href="#practice-round" className="guide-practice-link">Try a practice round <span aria-hidden="true">↓</span></a>
+            <a href="#game-flow" className="guide-flow-link">See the game flow</a>
+          </nav>
+        </div>
+        <div className="guide-cover-art">
+          <img src="/assets/euno-case-cover.webp" alt="Euno examines a wrapped gift with a magnifying glass." width="1240" height="930"/>
+        </div>
+      </header>
+
+      <section className="guide-screens" aria-labelledby="guide-screen-title">
+        <h2 id="guide-screen-title">Which screen do I use?</h2>
+        <dl>
+          {screens.map(screen => <div key={screen.kind} className="guide-screen">
+            <dt><span aria-hidden="true" className={`guide-device guide-device-${screen.kind}`}/>{screen.title}</dt>
+            <dd>{screen.detail}</dd>
+          </div>)}
+        </dl>
+      </section>
+
+      <RoundRehearsal/>
+
+      <section id="game-flow" className="guide-flow" aria-labelledby="guide-flow-title" tabIndex={-1}>
+        <h2 id="guide-flow-title">What happens in a game?</h2>
+        <ol className="guide-timeline">
+          <li><h3>Join the case</h3><p>Select <strong>Join as player</strong> and enter the private code from your host. Your phone opens My board. The host starts everyone in playing order.</p></li>
+          <li><h3>Take your turn</h3><p>My board shows <strong>You’re up in 2 turns</strong>, then <strong>You’re up next</strong>. When called, tap <strong>Roll the dice</strong> if you still need a gift. If you already hold one, keep your turn for card actions.</p></li>
+          <li><h3>Reveal the remaining gifts</h3><p>One round gives everyone a turn. {roundLimit} The host can start recovery earlier. Recovery opens every gift still sealed.</p></li>
+          <li><h3>Request a final swap</h3><p>When the host opens the final window ({windowLength}), you can use a Steal to submit one target. You can change or cancel it before submissions close. The host resolves requests in playing order.</p></li>
+          <li><h3>Pick up your gift</h3><p>Wait for the host to confirm final ownership. Open <strong>My board</strong> and show your final gift number to the helper. The host marks it collected.</p></li>
+        </ol>
+      </section>
+
+      <section className="guide-spaces" aria-labelledby="guide-space-title">
+        <h2 id="guide-space-title">Read your landing space</h2>
+        <div className="guide-space-row">
+          {spaces.map(space => <div key={space.kind} className={`guide-tile guide-tile-${space.kind}`}>
+            <img src={`/assets/${space.icon}.svg`} alt="" width="30" height="30"/>
+            <h3>{space.name}</h3><p><strong>{space.action}</strong> {space.detail}</p>
+          </div>)}
+        </div>
+      </section>
+
+      <section className="guide-heist" aria-labelledby="guide-card-title">
+        <div className="guide-heist-intro">
+          <h2 id="guide-card-title">Playing your cards</h2>
+          <p>Heist starts the round after the host announces it. Open <strong>My board</strong> to see what’s in your hand.</p>
+        </div>
+        <dl className="guide-cards">
+          <div><dt><img src="/assets/steal.svg" alt="" width="26" height="26"/>Steal</dt><dd>On your turn, choose <strong>Use Steal card</strong>, select a detective with an unlocked gift and confirm. You get one attempt per turn. A successful swap locks both gifts for the rest of the round.</dd></div>
+          <div><dt><img src="/assets/firewall.svg" alt="" width="26" height="26"/>Firewall</dt><dd>Automatically blocks one valid incoming Steal. Both cards are spent, and the gifts stay unlocked.</dd></div>
+        </dl>
+        <details className="guide-exchange-detail"><summary>What makes a final request valid?</summary><p>When the host resolves your request, both gifts must be unlocked and neither player can receive the gift they contributed. If the request is invalid at that point, you keep your card and your attempt ends. Unused cards expire when the host confirms ownership.</p></details>
+      </section>
+
+      <footer className="guide-return">
+        {onReturn ? <button type="button" onClick={onReturn}><span aria-hidden="true">←</span> {returnLabel}</button> :
+          <a href="/"><span aria-hidden="true">←</span> {returnLabel}</a>}
+      </footer>
+    </article>
+  );
+}

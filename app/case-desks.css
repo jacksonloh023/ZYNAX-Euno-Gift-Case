@@ -1,0 +1,281 @@
+/* Sign-in slips, the host's working file and the pocket field guide. */
+.paper.login-sheet,
+.paper.setup-layout,
+.paper.rules-sheet,
+.player-sheet {
+  border: 1px solid var(--color-rule);
+  border-top: 4px solid var(--color-brass);
+  border-radius: 3px;
+  background-color: var(--color-parchment);
+  box-shadow: 0 3px 0 var(--color-paper-3), 0 12px 24px color-mix(in srgb, var(--color-ink) 12%, transparent);
+}
+
+.login-sheet:has(form) {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: 810px;
+  min-height: 345px;
+  margin: clamp(20px, 6vh, 70px) auto;
+  padding: clamp(26px, 4vw, 54px);
+  padding-inline-end: min(31%, 250px);
+  gap: 18px;
+}
+
+.login-sheet:has(form)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 27%;
+  border-inline-start: 1px dashed var(--color-brass);
+  background-color: color-mix(in srgb, var(--color-green) 38%, var(--color-parchment));
+  background-image: repeating-linear-gradient(132deg, transparent 0 7px, color-mix(in srgb, var(--color-brass) 14%, transparent) 7px 8px);
+}
+.login-sheet:has(form) > .euno {
+  position: absolute;
+  inset-inline-end: 2%;
+  top: 50%;
+  width: 23%;
+  height: auto;
+  transform: translateY(-50%) rotate(3deg);
+}
+.login-sheet h1,
+.guide-cover h1,
+.host-content .page-title h1 {
+  font-size: clamp(2.5rem, 4.5vw, 4.3rem);
+  line-height: 1.03;
+}
+.login-sheet form { gap: 16px; max-width: 27rem; }
+.login-sheet > p { max-width: 43ch; }
+.login-sheet input, .host-key code, .registration-layout code, .viewer-card input[readonly] {
+  font-family: var(--font-label);
+  font-variant-numeric: tabular-nums;
+}
+.login-sheet input,
+.setup-layout input,
+.setup-layout textarea,
+.host-content :is(input, textarea) {
+  border-color: color-mix(in srgb, var(--color-rule) 74%, var(--color-ink));
+  box-shadow: inset 0 1px 2px var(--color-overlay);
+}
+.login-sheet:has(form) .button-primary,
+.setup-layout form .button-primary,
+.player-sheet > .button-primary {
+  color: var(--color-paper-2);
+  background: var(--color-felt);
+}
+.login-sheet:has(form) .button-primary:hover:enabled,
+.setup-layout form .button-primary:hover:enabled,
+.player-sheet > .button-primary:hover:enabled {
+  background: var(--color-navy);
+}
+.paper.setup-layout {
+  max-width: 1050px;
+  margin: 20px auto;
+  padding: clamp(24px, 5vw, 64px);
+}
+.setup-aside {
+  border-inline-start: 1px dashed var(--color-brass);
+  padding-inline-start: clamp(20px, 3vw, 48px);
+}
+.setup-aside .euno { max-width: 160px; align-self: center; }
+.setup-layout h1 { font-size: clamp(2.5rem, 4vw, 4rem); }
+
+.host-content { min-width: 0; }
+.host-content .page-title {
+  padding-block: .4rem clamp(16px, 2vw, 32px);
+  border-bottom: 3px double var(--color-brass);
+}
+.host-content .page-title p,
+.host-content .activity p,
+.host-content .helper { line-height: 1.5; }
+.host-content .page-title p { margin-top: .4rem; font-size: 1.1rem; }
+.host-tabs {
+  margin-top: var(--space-lg);
+  padding: 4px 3px 0;
+  gap: clamp(4px, .6vw, 12px);
+  border-color: var(--color-brass);
+  scrollbar-width: thin;
+}
+.host-tabs button {
+  min-height: 46px;
+  padding: 10px clamp(10px, 1.5vw, 22px);
+  border: 1px solid var(--color-rule);
+  border-bottom: 0;
+  border-radius: 5px 9px 0 0;
+  background: var(--color-paper-2);
+}
+.host-tabs button[aria-current] {
+  color: var(--color-parchment);
+  background: var(--color-felt);
+  border-color: var(--color-felt);
+}
+.host-tabs button:not([aria-current]):hover { background: var(--color-paper-3); }
+.host-tabs button:focus-visible { outline-offset: -3px; outline-color: currentColor; }
+.host-content .active-turn,
+.host-content .verdict-panel {
+  padding: clamp(22px, 2.4vw, 42px);
+  border: 1px solid var(--color-felt);
+  border-radius: 3px;
+  background-color: var(--color-navy);
+  background-image: linear-gradient(127deg, var(--color-felt), transparent 80%);
+  box-shadow: inset 0 0 0 5px var(--color-navy), inset 0 0 0 6px var(--color-dark-rule);
+}
+.host-content .active-turn h2 { max-width: 20ch; }
+.host-content .active-turn .facts {
+  padding-block: var(--space-md);
+  border-block: 1px dashed var(--color-dark-rule);
+}
+.host-content .active-turn .stat strong { font-family: var(--font-label); }
+.host-content .event-controls {
+  border-top: 3px solid var(--color-wax);
+  padding: var(--space-md) 4px;
+}
+.host-content .event-controls .helper { margin: 0; }
+.host-content .host-live-bottom { margin-top: var(--space-xl); }
+.host-content .activity p {
+  position: relative;
+  border-inline-start: 2px solid var(--color-rule);
+  padding-inline-start: 20px;
+}
+.host-content .activity p:first-of-type { border-inline-start-color: var(--color-wax); }
+.host-content .table-scroll { border-block: 1px solid var(--color-rule); }
+.host-content table th { background: var(--color-paper-3); }
+.host-content table :is(th,td):first-child { padding-inline-start: .7rem; }
+.host-content .current-row { box-shadow: inset 3px 0 var(--color-wax); }
+.host-content .viewer-card { border-radius: 2px; border-inline-start: 4px solid var(--color-brass); }
+.host-content .challenge-list button:hover { background: var(--color-overlay); }
+.host-content .host-title-actions .button-danger {
+  color: var(--color-error);
+  background: transparent;
+  border: 1px solid var(--color-error);
+}
+.host-content .host-title-actions .button-danger:hover:enabled { background: var(--color-rust); }
+
+.player-sheet {
+  max-width: 530px;
+  margin: clamp(16px, 3vw, 42px) auto;
+  padding: clamp(20px, 3vw, 36px);
+}
+.private-identity {
+  align-items: baseline;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.private-identity strong { font-family: var(--font-display); font-size: 1.7rem; line-height: 1.1; }
+.private-identity small { flex: 0 0 auto; }
+.player-nav {
+  justify-content: flex-start;
+  gap: clamp(8px, 2vw, 24px);
+  border-block: 1px solid var(--color-rule);
+  margin: 0 0 .5rem;
+}
+.player-nav button { position: relative; padding: 0 3px; }
+.player-nav button[aria-current] { color: var(--color-felt); font-weight: 600; text-decoration: none; }
+.player-nav button[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: currentColor;
+}
+.player-nav button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.turn-reminder {
+  align-self: flex-start;
+  padding: .48rem .85rem;
+  border-inline-start: 3px solid var(--color-felt);
+  background: var(--color-green);
+  color: var(--color-green-ink);
+  font-weight: 600;
+}
+.player-sheet h1 { font-size: clamp(2.45rem, 5vw, 3.3rem); }
+.player-sheet .roll-stage, .player-sheet .personal-gift {
+  background: var(--color-felt);
+  border: 1px solid var(--color-navy);
+  box-shadow: inset 0 0 0 5px var(--color-felt), inset 0 0 0 6px var(--color-dark-rule);
+}
+.player-sheet .roll-stage { flex-direction: row; justify-content: center; flex-wrap: wrap; }
+.player-sheet .roll-stage .player-clock { font-family: var(--font-display); font-size: clamp(1.7rem, 5vw, 2.6rem); }
+.player-sheet .personal-gift { align-items: center; justify-content: center; padding: 28px 20px; }
+.player-sheet .personal-gift > div > strong { font-family: var(--font-label); line-height: 1.2; }
+.player-sheet .power-card { border: 1px solid var(--color-rule); border-inline-start: 5px solid var(--color-brass); }
+.player-sheet .power-firewall { border-inline-start-color: var(--color-felt); }
+.player-sheet .private-challenge { border-block: 2px solid var(--color-brass); }
+.player-sheet .target-row :is(strong,span) { min-width: 0; overflow-wrap: anywhere; }
+.player-sheet .target-row input { flex: none; }
+.player-sheet .player-outcome { border-top-style: dashed; }
+
+.paper.rules-sheet { max-width: 830px; padding: clamp(22px, 5vw, 60px); }
+.guide-cover { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.guide-cover h1 { max-width: 11ch; }
+.guide-cover .euno { width: clamp(88px, 14vw, 156px); }
+.rules-sheet .guide-chapters {
+  list-style: none;
+  gap: 0;
+  padding: 0;
+  margin: clamp(20px, 3vw, 38px) 0;
+  border-block-start: 2px solid var(--color-brass);
+}
+.guide-chapters li { padding: 0; border-block-end: 1px solid var(--color-rule); }
+.guide-chapters summary {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: clamp(12px, 2vw, 24px);
+  min-height: 58px;
+  padding: 10px 7px;
+  cursor: pointer;
+  list-style: none;
+  font: 600 clamp(1.1rem, 2vw, 1.5rem) / 1.25 var(--font-display);
+}
+.guide-chapters summary::-webkit-details-marker { display: none; }
+.guide-folio {
+  color: var(--color-wax);
+  font: 500 .8rem / 1 var(--font-label);
+  font-variant-numeric: tabular-nums;
+}
+.guide-chapters summary::after {
+  content: "";
+  justify-self: end;
+  width: 8px;
+  height: 8px;
+  border-inline-end: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform var(--dur-micro);
+}
+.guide-chapters details[open] summary::after { transform: rotate(225deg); }
+.guide-chapters summary:hover { color: var(--color-felt); background: var(--color-overlay); }
+.guide-chapters p { padding: 0 14px 20px clamp(42px, 5vw, 57px); line-height: 1.6; }
+.paper :is(button, input, textarea, summary, a):focus-visible,
+.player-sheet :is(button, input, a):focus-visible,
+.host-content :is(button, input, textarea):focus-visible { outline-color: var(--color-felt); }
+.host-content :is(.active-turn, .verdict-panel) button:focus-visible { outline-color: var(--color-accent); }
+.host-tabs button[aria-current]:focus-visible { outline-color: var(--color-parchment); }
+
+@media (max-width: 800px) {
+  .setup-aside {
+    border-inline-start: 0;
+    border-block-start: 1px dashed var(--color-brass);
+    padding: var(--space-lg) 0 0;
+  }
+  .setup-aside .euno { width: 100px; align-self: flex-start; }
+}
+@media (max-width: 620px) {
+  .login-sheet:has(form) {
+    margin: 14px auto 32px;
+    min-height: 0;
+    padding: 26px 22px;
+  }
+  .login-sheet:has(form)::before { inset: 0 0 auto; width: 100%; height: 6px; border: 0; }
+  .login-sheet:has(form) h1 { padding-inline-end: 84px; min-height: 72px; display: flex; align-items: center; }
+  .login-sheet:has(form) > .euno { top: 15px; inset-inline-end: 14px; width: 78px; transform: rotate(3deg); }
+  .login-sheet:has(form) form { max-width: none; }
+  .host-content .page-title, .host-content .section-title { flex-wrap: wrap; }
+  .host-content .facts { flex-wrap: wrap; }
+  .private-identity { flex-wrap: wrap; gap: 3px 14px; }
+  .private-identity small { text-align: start; }
+  .host-content .viewer-create .field { min-width: 0; flex-basis: 100%; }
+  .host-content .button-row .button { min-width: 0; }
+}

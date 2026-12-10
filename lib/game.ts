@@ -1,0 +1,226 @@
+export type Card = 'steal' | 'firewall';
+export type Phase = 'lobby' | 'board' | 'recovery' | 'final-window' | 'resolving' | 'finished';
+export type Challenge = { id: string; prompt: string; answer: string; duration: number };
+export type Player = { id: string; name: string; contributed: number; gift: number | null; allocation: number | null; cards: Card[]; position: number; stealUsed: boolean };
+export type RollEvent = { id: string; playerId: string; from: number; to: number; value: number; startedAt: number; revealAt: number };
+export const ROLL_DURATION_MS = 3200;
+export type State = {
+  id: string; roomCode: string; title: string; revision: number; phase: Phase; players: Player[];
+  round: number; maxRounds: number; currentIndex: number; heistFromRound: number | null;
+  turnStatus: 'awaiting-roll' | 'rolling' | 'challenge' | 'awaiting-verdict' | 'card-action' | 'ready';
+  rollEvent?: RollEvent | null;
+  deadline: number | null; challenge: Challenge | null; lastRoll: number | null; paused: boolean;
+  pauseRemaining: number | null; requests: Record<string, string>;
+  resolutions: Array<{ playerId: string; targetId: string; status: string; message: string }>;
+  /** Host's handover record, keyed by player and bound to the collected final gift. */
+  pickups?: Record<string, number>;
+  log: Array<{ at: number; message: string }>;
+  settings: { turnSeconds: number; challengeSeconds: number; finalSeconds: number };
+  challengeBank: Challenge[]; lastOutcome: { kind: string; message: string } | null; lockedGifts: number[];
+};
+type Actor = { role: 'host' | 'player'; playerId?: string };
+export const SPACE_TYPES = ['vault', 'challenge', 'vault', 'glitch', 'challenge', 'vault', 'vault', 'challenge', 'vault', 'glitch', 'challenge', 'vault'] as const;
+const defaults: Challenge[] = [
+  { id: 'case-1', prompt: 'What has keys but cannot open a lock?', answer: 'A piano or keyboard.', duration: 8 },
+  { id: 'case-2', prompt: 'What gets wetter the more it dries?', answer: 'A towel.', duration: 8 },
+  { id: 'case-3', prompt: 'Name three things a detective might carry.', answer: 'Accept three reasonable items, such as a notebook, torch, and magnifying glass.', duration: 8 },
+  { id: 'case-4', prompt: 'What travels around the world while staying in a corner?', answer: 'A stamp.', duration: 8 },
+  { id: 'case-5', prompt: 'Say red lorry, yellow lorry three times.', answer: 'Host decides whether the tongue twister is completed.', duration: 8 },
+  { id: 'case-6', prompt: 'What has a face and two hands but no arms or legs?', answer: 'A clock.', duration: 8 },
+];
+function check(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
+function integer(value: unknown, min: number, max: number, label: string): number {
+  check(typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max, label + ' must be an integer from ' + min + ' to ' + max + '.'); return value;
+}
+function makeRoster(roster: Array<{ name: string; contributed: number }>): Player[] {
+  check(Array.isArray(roster) && roster.length <= 200, 'Provide at most 200 players.');
+  const gifts = new Set<number>();
+  return roster.map((entry, i) => {
+    check(entry && typeof entry.name === 'string' && entry.name.trim().length > 0 && entry.name.trim().length <= 60, 'Each player needs a name of 1-60 characters.');
+    const contributed = integer(entry.contributed, 1, 9999, 'Gift number');
+    check(!gifts.has(contributed), 'Each contributed gift number must be unique.'); gifts.add(contributed);
+    return { id: 'p' + (i + 1), name: entry.name.trim(), contributed, gift: null, allocation: null, cards: [], position: 0, stealUsed: false };
+  });
+}
+export function createGame(id: string, roomCode: string, roster: Array<{ name: string; contributed: number }>, now = Date.now()): State {
+  return { id, roomCode, title: 'The Christmas Gift Case', revision: 0, phase: 'lobby', players: makeRoster(roster), round: 0, maxRounds: 5, currentIndex: 0, heistFromRound: null, turnStatus: 'ready', deadline: null, challenge: null, lastRoll: null, paused: false, pauseRemaining: null, requests: {}, resolutions: [], log: [{ at: now, message: 'The gift case is open. Gather your detectives.' }], settings: { turnSeconds: 18, challengeSeconds: 8, finalSeconds: 120 }, challengeBank: structuredClone(defaults), lastOutcome: null, lockedGifts: [] };
+}
+function randomIndex(size: number, rng: () => number): number { const n = rng(); check(Number.isFinite(n) && n >= 0 && n < 1, 'Random source must return a value from 0 up to 1.'); return Math.floor(n * size); }
+function note(s: State, now: number, kind: string, message: string) { s.lastOutcome = { kind, message }; s.log.push({ at: now, message }); }
+function unresolved(s: State) { return s.turnStatus === 'challenge' || s.turnStatus === 'awaiting-verdict'; }
+function beginTurn(s: State, now: number) {
+  const p = s.players[s.currentIndex]; p.stealUsed = false;
+  s.turnStatus = p.gift === null ? 'awaiting-roll' : 'card-action'; s.challenge = null; s.lastRoll = null; s.rollEvent = null; s.deadline = now + s.settings.turnSeconds * 1000;
+}
+function finishRoll(s: State, now: number, rng: () => number) {
+  const event = s.rollEvent;
+  check(event && event.playerId === s.players[s.currentIndex]?.id, 'The rolling detective is missing.');
+  const p = s.players[s.currentIndex];
+  s.lastRoll = event.value; p.position = event.to;
+  const space = SPACE_TYPES[p.position];
+  if (space === 'vault') { reveal(p); s.turnStatus = 'card-action'; s.deadline = now + s.settings.turnSeconds * 1000; note(s, now, 'vault', p.name + ' rolled ' + event.value + ' and received gift #' + p.gift + '.'); }
+  else if (space === 'glitch') {
+    const card: Card = randomIndex(2, rng) === 0 ? 'steal' : 'firewall';
+    if (p.cards.length < 2) { p.cards.push(card); note(s, now, 'glitch', p.name + ' rolled ' + event.value + ' and found a secret card.'); }
+    else note(s, now, 'glitch', p.name + ' rolled ' + event.value + ', but their two card slots are full.');
+    s.turnStatus = 'ready'; s.deadline = now + s.settings.turnSeconds * 1000;
+  } else {
+    check(s.challengeBank.length > 0, 'Add a challenge before rolling.');
+    s.challenge = structuredClone(s.challengeBank[randomIndex(s.challengeBank.length, rng)]); s.turnStatus = 'challenge';
+    s.deadline = now + s.challenge.duration * 1000; note(s, now, 'challenge', p.name + ' rolled ' + event.value + ' and uncovered a clue. The host will judge the result.');
+  }
+}
+function recover(s: State, now: number) {
+  s.phase = 'recovery'; s.deadline = null; s.challenge = null; s.turnStatus = 'ready'; s.lockedGifts = [];
+  for (const p of s.players) { check(p.allocation !== null, 'Gift allocation is missing.'); if (p.gift === null) p.gift = p.allocation; }
+  note(s, now, 'recovery', 'Recovery complete. Every detective now has a gift.');
+}
+function reveal(p: Player) { check(p.allocation !== null, 'Gift allocation is missing.'); p.gift = p.allocation; }
+function attempt(s: State, p: Player, targetId: string, now: number, final: boolean): { status: string; message: string } {
+  const target = s.players.find(x => x.id === targetId); let reason = '';
+  if (!target || target.id === p.id) reason = 'Choose another detective.';
+  else if (p.gift === null || target.gift === null) reason = 'Both detectives must have gifts.';
+  else if (!p.cards.includes('steal')) reason = 'A Steal card is required.';
+  else if (!final && p.stealUsed) reason = 'This turn steal attempt has already been used.';
+  else if (s.lockedGifts.includes(p.gift) || s.lockedGifts.includes(target.gift)) reason = 'A gift is locked until the next round.';
+  else if (p.contributed === target.gift || target.contributed === p.gift) reason = 'A swap cannot return a detective own contributed gift.';
+  if (reason) return { status: 'cancelled', message: reason };
+  p.cards.splice(p.cards.indexOf('steal'), 1); p.stealUsed = true;
+  if (target!.cards.includes('firewall')) {
+    target!.cards.splice(target!.cards.indexOf('firewall'), 1);
+    const message = target!.name + ' used Firewall to block ' + p.name + '.';
+    note(s, now, 'firewall', message); return { status: 'blocked', message };
+  }
+  [p.gift, target!.gift] = [target!.gift, p.gift]; s.lockedGifts.push(p.gift!, target!.gift!);
+  const message = p.name + ' and ' + target!.name + ' swapped gifts. Both gifts are locked until the next round.';
+  note(s, now, 'stolen', message); return { status: 'swapped', message };
+}
+
+export function applyCommand(state: State, command: any, actor: Actor, now = Date.now(), rng: () => number = Math.random): State {
+  check(command && typeof command.type === 'string', 'A command type is required.');
+  check(actor?.role === 'host' || actor?.role === 'player', 'A valid actor is required.');
+  if (actor.role !== 'host') check(['roll', 'steal', 'request'].includes(command.type) && state.players.some(p => p.id === actor.playerId), 'Only the host may perform this action.');
+  if (command.type === 'restart') {
+    check(actor.role === 'host', 'Only the host may restart the game.');
+    check(command.confirmation === 'RESTART', 'Type RESTART to confirm restarting the game.');
+    const fresh = createGame(state.id, state.roomCode, state.players.map(p => ({ name: p.name, contributed: p.contributed })), now);
+    fresh.players.forEach((p, i) => { p.id = state.players[i].id; });
+    Object.assign(fresh, { title: state.title, maxRounds: state.maxRounds, settings: structuredClone(state.settings), challengeBank: structuredClone(state.challengeBank), revision: state.revision + 1, rollEvent: null });
+    fresh.log = [{ at: now, message: 'The host restarted the game. Participants are ready in the lobby.' }];
+    return fresh;
+  }
+  const s = structuredClone(state);
+  if (!s.paused && s.deadline !== null && now >= s.deadline) {
+    if (s.phase === 'board' && s.turnStatus === 'rolling') finishRoll(s, now, rng);
+    else if (s.phase === 'board' && s.turnStatus === 'challenge') { s.turnStatus = 'awaiting-verdict'; s.deadline = null; }
+    else if (s.phase === 'final-window') { s.phase = 'resolving'; s.deadline = null; note(s, now, 'resolving', 'The request window expired. Requests are sealed.'); }
+  }
+  const host = () => check(actor.role === 'host', 'Only the host may perform this action.');
+  const phase = (...phases: Phase[]) => check(phases.includes(s.phase), 'This action is unavailable during ' + s.phase + '.');
+  const current = () => { phase('board'); check(actor.role === 'host' || actor.playerId === s.players[s.currentIndex]?.id, 'It is another detective turn.'); return s.players[s.currentIndex]; };
+  check(!s.paused || ['resume', 'tick'].includes(command.type), 'Resume the game before taking an action.');
+  check(s.turnStatus !== 'rolling' || ['pause', 'resume', 'tick'].includes(command.type), 'Wait for the dice to stop before taking another action.');
+  switch (command.type) {
+    case 'setRoster': host(); phase('lobby'); s.players = makeRoster(command.roster); break;
+    case 'settings': {
+      host(); phase('lobby');
+      if (command.title !== undefined) { check(typeof command.title === 'string' && command.title.trim().length > 0 && command.title.length <= 100, 'Title must contain 1-100 characters.'); s.title = command.title.trim(); }
+      if (command.maxRounds !== undefined) s.maxRounds = integer(command.maxRounds, 1, 20, 'Maximum rounds');
+      if (command.challengeSeconds !== undefined) for (const c of s.challengeBank) if (c.duration === s.settings.challengeSeconds) c.duration = integer(command.challengeSeconds, 3, 3600, 'Challenge duration');
+      for (const key of ['turnSeconds', 'challengeSeconds', 'finalSeconds'] as const) if (command[key] !== undefined) s.settings[key] = integer(command[key], key === 'challengeSeconds' ? 3 : key === 'turnSeconds' ? 5 : 10, 3600, key);
+      break;
+    }
+    case 'saveChallenge': {
+      host(); phase('lobby'); const c = command.challenge;
+      check(c && typeof c.id === 'string' && c.id.length > 0 && c.id.length <= 100, 'Challenge needs an ID.');
+      check(typeof c.prompt === 'string' && c.prompt.trim().length > 0 && c.prompt.length <= 2000, 'Challenge needs a prompt.');
+      check(typeof c.answer === 'string' && c.answer.trim().length > 0 && c.answer.length <= 2000, 'Challenge needs a host answer.');
+      const challenge: Challenge = { id: c.id, prompt: c.prompt.trim(), answer: c.answer.trim(), duration: integer(c.duration, 3, 3600, 'Challenge duration') };
+      const i = s.challengeBank.findIndex(x => x.id === c.id); if (i < 0) s.challengeBank.push(challenge); else s.challengeBank[i] = challenge; break;
+    }
+    case 'start': {
+      host(); phase('lobby'); check(s.players.length >= 2, 'At least two detectives are needed.');
+      const order = s.players.map((_, i) => i);
+      for (let i = order.length - 1; i > 0; i--) { const j = randomIndex(i + 1, rng); [order[i], order[j]] = [order[j], order[i]]; }
+      const shift = 1 + randomIndex(order.length - 1, rng);
+      for (let i = 0; i < order.length; i++) s.players[order[i]].allocation = s.players[order[(i + shift) % order.length]].contributed;
+      s.phase = 'board'; s.round = 1; s.currentIndex = 0; beginTurn(s, now); note(s, now, 'start', 'The investigation begins. Gift allocations are sealed.'); break;
+    }
+    case 'roll': {
+      const p = current(); check(p.gift === null && s.turnStatus === 'awaiting-roll', 'Only a detective without a gift may roll once on their turn.');
+      const value = 1 + randomIndex(6, rng);
+      s.rollEvent = { id: `${s.round}-${p.id}-${s.revision}-${now}`, playerId: p.id, from: p.position, to: (p.position + value) % SPACE_TYPES.length, value, startedAt: now, revealAt: now + ROLL_DURATION_MS };
+      s.turnStatus = 'rolling'; s.lastRoll = null; s.deadline = s.rollEvent.revealAt;
+      note(s, now, 'rolling', p.name + ' is rolling the dice.');
+      break;
+    }
+    case 'verdict': {
+      host(); phase('board'); check(unresolved(s) && s.challenge !== null, 'There is no unresolved challenge.'); check(command.result === 'pass' || command.result === 'fail', 'Choose pass or fail.');
+      const p = s.players[s.currentIndex]; if (command.result === 'pass') reveal(p);
+      s.turnStatus = p.gift === null ? 'ready' : 'card-action'; s.deadline = null;
+      note(s, now, command.result, command.result === 'pass' ? p.name + ' passed and received gift #' + p.gift + '.' : p.name + ' will investigate again next round.'); break;
+    }
+    case 'next': {
+      host(); phase('board'); check(!unresolved(s), 'Judge the unresolved challenge before advancing.');
+      s.currentIndex++;
+      if (s.currentIndex === s.players.length) {
+        if (s.round >= s.maxRounds || s.players.every(p => p.gift !== null)) { s.currentIndex = 0; recover(s, now); break; }
+        s.round++; s.currentIndex = 0; s.lockedGifts = [];
+      }
+      beginTurn(s, now); break;
+    }
+    case 'announceHeist': host(); phase('board'); check(s.heistFromRound === null, 'The heist has already been announced.'); check(s.round < s.maxRounds, 'There is no next board round.'); s.heistFromRound = s.round + 1; note(s, now, 'heist', 'The heist begins in round ' + s.heistFromRound + '.'); break;
+    case 'steal': {
+      const p = current(); check(!unresolved(s) && s.turnStatus !== 'awaiting-roll', 'Complete the roll and challenge before using a card.');
+      check(s.heistFromRound !== null && s.round >= s.heistFromRound, 'The heist is not active yet.');
+      const result = attempt(s, p, command.targetId, now, false); check(result.status !== 'cancelled', result.message); s.turnStatus = 'ready'; break;
+    }
+    case 'recovery': host(); phase('board', 'recovery'); check(!unresolved(s), 'Judge the unresolved challenge before recovery.'); recover(s, now); break;
+    case 'openFinal': host(); phase('recovery'); check(!unresolved(s) && s.players.length >= 2 && s.players.every(p => p.gift !== null), 'Every detective must have a gift before the final window.'); s.phase = 'final-window'; s.lockedGifts = []; s.requests = {}; s.resolutions = []; s.challenge = null; s.deadline = now + s.settings.finalSeconds * 1000; s.turnStatus = 'ready'; note(s, now, 'final-window', 'The final ' + s.settings.finalSeconds + '-second heist window is open. Submit, replace, or cancel one target.'); break;
+    case 'request': {
+      phase('final-window'); check(s.deadline !== null && now < s.deadline, 'The final request window has closed.');
+      const id = actor.role === 'host' ? command.playerId : actor.playerId;
+      const p = s.players.find(x => x.id === id); check(p, 'Choose a detective.');
+      if (command.targetId === null) { delete s.requests[p.id]; break; }
+      check(p.cards.includes('steal') && p.gift !== null, 'A gift and Steal card are required.');
+      const target = s.players.find(x => x.id === command.targetId); check(target && target.id !== p.id && target.gift !== null, 'Choose another detective with a gift.');
+      s.requests[p.id] = target.id; break;
+    }
+    case 'closeFinal': host(); phase('final-window'); s.phase = 'resolving'; s.deadline = null; note(s, now, 'resolving', 'Requests are sealed. Resolve them in the original player order.'); break;
+    case 'resolveNext': {
+      host(); phase('resolving'); const p = s.players.find(x => Object.hasOwn(s.requests, x.id) && !s.resolutions.some(r => r.playerId === x.id)); check(p, 'All submitted requests have been processed.');
+      const targetId = s.requests[p.id]; const result = attempt(s, p, targetId, now, true); s.resolutions.push({ playerId: p.id, targetId, ...result });
+      if (result.status === 'cancelled') note(s, now, 'cancelled', p.name + ' request was cancelled: ' + result.message); break;
+    }
+    case 'finish': host(); phase('resolving'); check(Object.keys(s.requests).every(id => s.resolutions.some(r => r.playerId === id)), 'Process every submitted request before finishing.'); s.phase = 'finished'; s.deadline = null; s.lockedGifts = []; for (const p of s.players) p.cards = []; note(s, now, 'finished', 'Case closed. All remaining cards have expired.'); break;
+    case 'setPickup': {
+      host();
+      phase('finished');
+      const player = s.players.find(p => p.id === command.playerId);
+      check(player && player.gift !== null && player.gift === command.gift, 'Choose the detective and their final gift.');
+      check(typeof command.collected === 'boolean', 'Choose whether the gift has been collected.');
+      if ((s.pickups?.[player.id] === player.gift) === command.collected) return state;
+      if (command.collected) {
+        s.pickups ??= {};
+        s.pickups[player.id] = player.gift;
+      } else if (s.pickups) {
+        delete s.pickups[player.id];
+      }
+      break;
+    }
+    case 'pause': host(); phase('board', 'recovery', 'final-window', 'resolving'); s.paused = true; s.pauseRemaining = s.deadline === null ? null : Math.max(0, s.deadline - now); s.deadline = null; break;
+    case 'resume': host(); check(s.paused, 'The game is not paused.'); s.paused = false; s.deadline = s.pauseRemaining === null ? null : now + s.pauseRemaining; if (s.turnStatus === 'rolling' && s.rollEvent && s.deadline !== null) { s.rollEvent.revealAt = s.deadline; s.rollEvent.startedAt = s.deadline - ROLL_DURATION_MS; } s.pauseRemaining = null; break;
+    case 'tick': host(); break;
+    default: throw new Error('Unknown game command.');
+  }
+  s.revision++; return s;
+}
+export function publicView(state: State, playerId?: string, host = false): any {
+  const view: any = structuredClone(state); if (host) return view;
+  delete view.pickups;
+  for (const player of view.players) { delete player.allocation; if (player.id !== playerId) { delete player.contributed; player.cardCount = player.cards.length; delete player.cards; } }
+  view.challengeBank = view.challengeBank.map(({ id, prompt, duration }: Challenge) => ({ id, prompt, duration }));
+  if (view.challenge) delete view.challenge.answer;
+  if (view.phase === 'final-window') view.requests = playerId && view.requests[playerId] ? { [playerId]: view.requests[playerId] } : {};
+  return view;
+}
