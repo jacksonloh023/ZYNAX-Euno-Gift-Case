@@ -45,13 +45,13 @@ const chapters = [
     next: "Watch Firewall",
   },
   {
-    clip: "card-firewall", title: "Block with Firewall", screen: "My board & host desk",
-    introduction: "Jo has one ready Firewall. Mei and Sam both try to steal Jo’s gift.",
-    transcript: "Mei’s request reaches Jo first. Jo’s phone shows that her Firewall blocked it. Both cards are spent and Jo keeps #11. Sam’s valid request arrives next. Sam gets #11 and Jo receives another notification showing her new gift, #41.",
-    question: "Mei’s request arrives first and uses Jo’s only Firewall. What happens to Sam’s valid request?",
+    clip: "card-firewall", title: "Block with Firewall", screen: "My board & projector",
+    introduction: "Mei and Sam both want Jo’s gift. Watch Jo’s one Firewall at work, then follow both attempts onto the projector when round 3 starts.",
+    transcript: "In round 2, Mei tries to take Jo’s gift #11. Jo’s Firewall blocks the Steal automatically. Mei keeps #24 and Jo keeps #11. Sam tries next. Jo has used her only Firewall, so Sam takes #11 and Jo receives his #41. When the host advances to round 3, the projector shows the Round 2 Steal recap. First it shows Jo blocking Mei. Then it shows Sam taking #11 and giving Jo #41.",
+    question: "Round 3 begins. The projector shows Jo blocking Mei’s Steal. Which attempt comes next in the recap?",
     answers: ["Jo blocks it too", "Sam swaps with Jo"], correct: "Sam swaps with Jo",
     retry: "One ready Firewall blocks one valid incoming Steal. Jo’s card was spent on Mei’s request.",
-    feedback: "The game processes Sam’s request next, exchanges their current gifts and notifies Jo.",
+    feedback: "Sam received #11 and Jo received #41. The projector lists the two attempts in the order the game received them.",
     next: "Watch the final swap",
   },
   {
