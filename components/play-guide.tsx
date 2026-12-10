@@ -12,7 +12,7 @@ type GuideProps = {
 
 const screens = [
   {kind: "phone", title: "My board", detail: "Sign in on your phone with your player code. My case holds your roll button, gift and secret cards. Open Gift holders to look up a number."},
-  {kind: "screen", title: "Live board", detail: "The projector shows each roll, landing and revealed gift. On your signed-in phone, the same board also lets you play a ready Steal. Select My board to return to your case."},
+  {kind: "screen", title: "Live board", detail: "Follow rolls and gift reveals here or on the projector. When a new round starts, both screens show the previous round’s Steals and Firewall blocks. On your phone, you can also play a ready Steal from this board."},
   {kind: "desk", title: "Host desk", detail: "The host calls each turn, can pause the clock, and confirms Pass or Fail after an answer. Wait for that verdict before moving on."},
 ] as const;
 

@@ -2,6 +2,8 @@ export type Card = 'steal' | 'firewall';
 export type Phase = 'lobby' | 'board' | 'recovery' | 'final-window' | 'resolving' | 'finished';
 export type Challenge = { id: string; prompt: string; answer: string; duration: number };
 export type SwapNotice = { id: string; status?: 'swapped' | 'blocked'; by: string; incoming: boolean; given: number; received: number; at: number };
+export type StealRecapEntry = { id: string; actor: string; target: string; status: 'swapped' | 'blocked'; actorGift: number; targetGift: number };
+export type StealRecap = { round: number; entries: StealRecapEntry[] };
 export type Player = { id: string; name: string; contributed: number; gift: number | null; allocation: number | null; cards: Card[]; pendingCards?: Card[]; swapNotices?: SwapNotice[]; position: number; stealUsed: boolean };
 export type RollEvent = { id: string; playerId: string; from: number; to: number; value: number; startedAt: number; revealAt: number };
 export const ROLL_DURATION_MS = 3200;
@@ -14,10 +16,12 @@ export type State = {
   boardPosition?: number;
   deadline: number | null; challenge: Challenge | null; lastRoll: number | null; paused: boolean;
   pauseRemaining: number | null; requests: Record<string, string>; requestOrder?: string[];
+  /** Only completed board rounds are published. Older snapshots may predate tracking. */
+  roundSteals?: StealRecapEntry[]; stealRecap?: StealRecap | null;
   resolutions: Array<{ playerId: string; targetId: string; status: string; message: string }>;
   /** Host's handover record, keyed by player and bound to the collected final gift. */
   pickups?: Record<string, number>;
-  log: Array<{ at: number; message: string }>;
+  log: Array<{ at: number; message: string; boardSteal?: true }>;
   settings: { turnSeconds: number; challengeSeconds: number; finalSeconds: number };
   challengeBank: Challenge[]; lastOutcome: { kind: string; message: string; at?: number; revealedGift?: number } | null; lockedGifts: number[];
 };
@@ -54,10 +58,19 @@ function note(s: State, now: number, kind: string, message: string, revealedGift
   if (revealedGift != null) s.lastOutcome.revealedGift = revealedGift;
   s.log.push({ at: now, message });
 }
-function exchangeLog(s: State, now: number, message: string) {
+function exchangeLog(s: State, now: number, message: string, steal?: StealRecapEntry) {
   // An exchange on another player's turn must not replace or re-date their roll or verdict.
   if (s.lastOutcome && s.lastOutcome.at === undefined) s.lastOutcome.at = s.log.at(-1)?.at ?? now;
-  s.log.push({ at: now, message });
+  if (s.phase === 'board' && steal) {
+    (s.roundSteals ??= []).push(steal);
+    s.log.push({ at: now, message, boardSteal: true });
+  } else {
+    s.log.push({ at: now, message });
+  }
+}
+function publishStealRecap(s: State) {
+  s.stealRecap = s.roundSteals ? { round: s.round, entries: s.roundSteals } : null;
+  delete s.roundSteals;
 }
 function unresolved(s: State) { return s.turnStatus === 'challenge' || s.turnStatus === 'awaiting-verdict'; }
 function sharedPosition(s: State): number {
@@ -100,6 +113,7 @@ function finishRoll(s: State, now: number, rng: () => number) {
   }
 }
 function recover(s: State, now: number) {
+  if (s.phase === 'board') publishStealRecap(s);
   s.phase = 'recovery'; s.deadline = null; s.challenge = null; s.turnStatus = 'ready'; s.lockedGifts = [];
   for (const p of s.players) { check(p.allocation !== null, 'Gift allocation is missing.'); if (p.gift === null) p.gift = p.allocation; delete p.pendingCards; }
   note(s, now, 'recovery', 'Recovery complete. Every detective now has a gift.');
@@ -130,7 +144,8 @@ function attempt(s: State, p: Player, targetId: string, now: number): { status: 
   (p.swapNotices ??= []).push({id, status, by: target.name, incoming: false, given: actorGift, received: p.gift, at: now});
   (target.swapNotices ??= []).push({id, status, by: p.name, incoming: true, given: targetGift, received: target.gift, at: now});
   const message = blocked ? target.name + ' used Firewall to block ' + p.name + '.' : p.name + ' and ' + target.name + ' swapped gifts.';
-  exchangeLog(s, now, message); return { status, message };
+  exchangeLog(s, now, message, { id, actor: p.name, target: target.name, status, actorGift, targetGift });
+  return { status, message };
 }
 
 // Earlier snapshots saved only the insertion-ordered requests object.
@@ -216,6 +231,7 @@ export function applyCommand(state: State, command: any, actor: Actor, now = Dat
       for (let i = order.length - 1; i > 0; i--) { const j = randomIndex(i + 1, rng); [order[i], order[j]] = [order[j], order[i]]; }
       const shift = 1 + randomIndex(order.length - 1, rng);
       for (let i = 0; i < order.length; i++) s.players[order[i]].allocation = s.players[order[(i + shift) % order.length]].contributed;
+      s.roundSteals = [];
       s.phase = 'board'; s.round = 1; s.currentIndex = 0; s.boardPosition = 0; beginTurn(s, now); note(s, now, 'start', 'The investigation begins. Gift allocations are sealed.'); break;
     }
     case 'roll': {
@@ -238,6 +254,8 @@ export function applyCommand(state: State, command: any, actor: Actor, now = Dat
       s.currentIndex++;
       if (s.currentIndex === s.players.length) {
         if (s.round >= s.maxRounds || s.players.every(p => p.gift !== null)) { s.currentIndex = 0; recover(s, now); break; }
+        publishStealRecap(s);
+        s.roundSteals = [];
         s.round++; s.currentIndex = 0;
         for (const player of s.players) delete player.pendingCards;
       }
@@ -307,6 +325,8 @@ export function applyCommand(state: State, command: any, actor: Actor, now = Dat
 }
 export function publicView(state: State, playerId?: string, host = false): any {
   const view: any = structuredClone(state);
+  delete view.roundSteals;
+  view.stealRecap ??= null;
   view.lockedGifts = [];
   if (state.phase === 'board') {
     view.boardPosition = sharedPosition(state);
@@ -317,6 +337,7 @@ export function publicView(state: State, playerId?: string, host = false): any {
   // Notification inboxes belong to their player, independent of public ownership and host access.
   for (const player of view.players) if (player.id !== playerId) delete player.swapNotices;
   if (host) { view.requestOrder = finalOrder(state); return view; }
+  view.log = view.log.filter((entry: State['log'][number]) => !entry.boardSteal);
   delete view.pickups;
   for (const player of view.players) {
     delete player.allocation;

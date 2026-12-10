@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-ignore Native Node strip-types resolves the TypeScript source directly.
 import { createGame, applyCommand, publicView, readyCardCount, hasPendingFinalRequests, SPACE_TYPES, ROLL_DURATION_MS } from '../lib/game.ts';
-import type { State } from '../lib/game.ts';
+import type { State, StealRecapEntry } from '../lib/game.ts';
 const host = { role: 'host' as const };
 const player = (playerId: string) => ({ role: 'player' as const, playerId });
 const roster = (n = 4) => Array.from({ length: n }, (_, i) => ({ name: 'Detective ' + (i + 1), contributed: i + 1 }));
@@ -190,6 +190,73 @@ function queueFixture() {
   }
   return s;
 }
+test('a board round publishes its FIFO Steals only on handoff to the next round', () => {
+  let s = queueFixture();
+  s.players[5].gift = null; // A second board round will be needed.
+  const originalLog = structuredClone(s.log);
+  for (const id of ['p3', 'p2', 'p4']) {
+    s = applyCommand(s, { type: 'steal', targetId: 'p1' }, player(id), 2200);
+  }
+  for (const detective of [undefined, 'p1', 'p5']) {
+    const view = publicView(s, detective);
+    assert.equal(view.stealRecap, null);
+    assert.equal(Object.hasOwn(view, 'roundSteals'), false);
+    assert.deepEqual(view.log, originalLog);
+  }
+  assert.equal(publicView(s, 'p1').players[0].swapNotices.length, 3);
+  assert.equal(publicView(s, undefined, true).log.length, originalLog.length + 3);
+  for (let i = 1; i < s.players.length; i++) s = run(s, 'next');
+  assert.equal(publicView(s).stealRecap, null);
+  const beforeBoundary = s;
+  s = run(s, 'next');
+  const recap = publicView(s).stealRecap;
+  assert.equal(s.round, 2);
+  assert.equal(recap.round, 1);
+  const expected = [
+    { actor: 'Detective 3', target: 'Detective 1', status: 'blocked', actorGift: 4, targetGift: 5 },
+    { actor: 'Detective 2', target: 'Detective 1', status: 'swapped', actorGift: 3, targetGift: 5 },
+    { actor: 'Detective 4', target: 'Detective 1', status: 'swapped', actorGift: 6, targetGift: 3 },
+  ];
+  assert.deepEqual(recap.entries.map(({id, ...entry}: StealRecapEntry) => entry), expected);
+  assert.equal(new Set(recap.entries.map((entry: StealRecapEntry) => entry.id)).size, 3);
+  s = applyCommand(s, { type: 'steal', targetId: 'p2' }, player('p5'), 2250);
+  const reloaded = JSON.parse(JSON.stringify(run(s, 'pause')));
+  assert.deepEqual(publicView(reloaded, 'p1').stealRecap, recap);
+  assert.deepEqual(publicView(reloaded, undefined, true).stealRecap, recap);
+  assert.equal(publicView(beforeBoundary).stealRecap, null);
+  assert.deepEqual(publicView(run(beforeBoundary, 'next')).stealRecap, recap);
+  assert.equal(publicView(run(s, 'restart', { confirmation: 'RESTART' })).stealRecap, null);
+});
+test('only the last board round is published at recovery, and final exchanges leave it frozen', () => {
+  let s = queueFixture();
+  s = applyCommand(s, { type: 'steal', targetId: 'p1' }, player('p3'), 2200);
+  for (let i = 0; i < s.players.length; i++) s = run(s, 'next');
+  assert.equal(s.phase, 'recovery');
+  const recap = publicView(s).stealRecap;
+  assert.equal(recap.round, 1);
+  assert.equal(recap.entries.length, 1);
+  s = run(run(s, 'recovery'), 'openFinal');
+  s = applyCommand(s, { type: 'request', targetId: 'p1' }, player('p2'), 2300);
+  s = run(run(s, 'closeFinal', {}, 2400), 'finish');
+  assert.equal(s.resolutions[0].status, 'swapped');
+  assert.deepEqual(publicView(s).stealRecap, recap);
+  assert.ok(!Object.hasOwn(s, 'roundSteals'));
+});
+test('known empty rounds replace prior recaps; legacy snapshots begin with newly observed attempts', () => {
+  let s = queueFixture();
+  delete s.roundSteals;
+  s.players[5].gift = null;
+  s.log.push({ at: 2050, message: 'Detective 1 used Firewall to block Detective 2.' });
+  assert.equal(publicView(run(s, 'recovery')).stealRecap, null);
+  s = applyCommand(s, { type: 'steal', targetId: 'p1' }, player('p3'), 2200);
+  for (let i = 0; i < s.players.length; i++) s = run(s, 'next');
+  assert.equal(publicView(s).stealRecap.entries.length, 1);
+  assert.equal(publicView(s).stealRecap.entries[0].actor, 'Detective 3');
+  const earlyRecovery = run(s, 'recovery');
+  assert.deepEqual(publicView(earlyRecovery).stealRecap, { round: 2, entries: [] });
+  for (let i = 0; i < s.players.length; i++) s = run(s, 'next');
+  assert.deepEqual(publicView(s).stealRecap, { round: 2, entries: [] });
+});
 test('final window processes receipt order in one transition; one Firewall absorbs only the first valid attempt', () => {
   let s = run(run(queueFixture(), 'recovery'), 'openFinal');
   for (const id of ['p3','p2','p4']) s = applyCommand(s, {type:'request',targetId:'p1'}, player(id), 2100);

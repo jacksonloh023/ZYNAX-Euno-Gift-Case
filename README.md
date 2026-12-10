@@ -17,7 +17,7 @@ All detectives move one shared marker. If Mei rolls 4 from space 01 and lands on
 
 Cards drawn in a round become ready at the start of the next round. Cards drawn in the last round are ready for the final exchange. While the board is running, a signed-in detective holding a gift and a ready Steal can choose any other gift holder on **Live board** or **My board**, even during someone else’s turn. A ready Firewall automatically blocks one valid Steal. Both cards are spent on a block.
 
-Steals are processed in the order the game receives them. Each one targets the chosen detective’s current gift, whoever originally brought it. For example, if Jo has one Firewall, it blocks Mei’s first attempt. Sam’s later attempt can then swap gifts with Jo. The detectives involved see a private notification.
+Steals are processed in the order the game receives them. Each one targets the chosen detective’s current gift, whoever originally brought it. For example, if Jo has one Firewall, it blocks Mei’s first attempt. Sam’s later attempt can then swap gifts with Jo. The detectives involved see a private notification immediately. At the start of the next round, the live board and projector show those attempts in order, including which gifts changed hands and which Steals a Firewall blocked. The last board round’s recap appears when recovery begins.
 
 During the final exchange window, a player can submit one target, change it or cancel. Choosing a different target moves the request to the end of the queue. When the window closes, the game processes the remaining requests in order. The host then confirms ownership and records each gift at handover.
 

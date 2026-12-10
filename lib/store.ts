@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { gameStore } from "@/db/schema";
 import type { State } from "@/lib/game";
+import { restoreStealRecap } from './legacy-steal-recap';
 import { Client, neon } from '@neondatabase/serverless';
 import type { IdentityContext } from './access';
 
@@ -64,12 +65,14 @@ export async function loadGame(): Promise<StoredGame | null> {
 type GameRow = {revision: number; state: string; auth: string; history: string};
 function decodeGame(row: GameRow): StoredGame {
   const state = JSON.parse(row.state) as State;
+  const history = JSON.parse(row.history) as State[];
+  restoreStealRecap(state, history);
   state.revision = row.revision;
   return {
     revision: row.revision,
     state,
     auth: JSON.parse(row.auth) as PrivateAuth,
-    history: JSON.parse(row.history) as State[],
+    history,
   };
 }
 

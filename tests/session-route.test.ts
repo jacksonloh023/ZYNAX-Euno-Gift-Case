@@ -178,6 +178,41 @@ test('card intents validate player, event, and current phase and do not grant ho
   assert.equal(inspectMockStore().counts.successfulCommits,0);
 });
 
+test('the projector and players receive the same Steal recap when the host advances to the next round', async () => {
+  const {stored,tokens} = cardRoom();
+  const projectorToken = '9'.repeat(64);
+  stored.auth.sessions.push(viewer(projectorToken));
+  stored.state.currentIndex = 4;
+  stored.state.players[4].gift = null;
+  configureMockStore(stored);
+  async function read(token: string) {
+    const res = await GET(new Request('https://game.test/api/game', {headers:{cookie:'euno_session=' + token}}));
+    assert.equal(res.status, 200);
+    return (await res.json()).game;
+  }
+  const blocked = cardIntent(stored, 'steal', 'p1');
+  assert.equal((await post(blocked, tokens[2])).status, 200);
+  assert.equal((await post(blocked, tokens[2])).status, 200);
+  assert.equal((await post(cardIntent(stored, 'steal', 'p1'), tokens[1])).status, 200);
+  const before = await read(projectorToken);
+  assert.equal(before.stealRecap, null);
+  assert.equal(before.roundSteals, undefined);
+  assert.ok(before.players.every((p:Record<string,unknown>) => p.swapNotices === undefined));
+  assert.equal((await read(tokens[0])).players[0].swapNotices.length, 2);
+
+  const revision = () => inspectMockStore().stored!.revision;
+  assert.equal((await post({type:'command',command:{type:'next'},expectedRevision:revision()},hostToken)).status,200);
+  const released = await read(projectorToken);
+  assert.equal(released.round, 3);
+  assert.equal(released.stealRecap.round, 2);
+  assert.deepEqual(released.stealRecap.entries.map((e:Record<string,unknown>) =>
+    [e.actor,e.target,e.status,e.actorGift,e.targetGift]),
+    [['Second','Guard','blocked',2,4],['Third','Guard','swapped',5,4]]);
+  assert.deepEqual((await read(tokens[4])).stealRecap, released.stealRecap);
+  assert.equal((await post({type:'undo',expectedRevision:revision()},hostToken)).status,200);
+  assert.equal((await read(projectorToken)).stealRecap, null);
+});
+
 test('final requests from different players with one snapshot are accepted and automatically settled in FIFO order', async () => {
   const {stored,tokens} = cardRoom(); stored.state.phase='final-window'; stored.state.deadline=Date.now()+120_000;
   configureMockStore(stored);

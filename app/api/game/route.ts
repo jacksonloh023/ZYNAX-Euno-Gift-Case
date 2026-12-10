@@ -4,6 +4,7 @@ import { commitGame, initializeGame, loadGame, updateCardGame, type PrivateAuth,
 import { resolveIdentity as identity, updateViewerAccess } from "@/lib/access";
 import { admitSession, SessionCapacityError } from "@/lib/session-policy";
 import { requestSessionHash } from "@/lib/session-token";
+import { restoreStealRecap } from "@/lib/legacy-steal-recap";
 
 const COOKIE = "euno_session";
 export const runtime = 'nodejs';
@@ -299,6 +300,7 @@ export async function POST(request: Request): Promise<Response> {
         if (!stored.history.length) throw new RequestError("There is no action to undo.");
         nextState = stored.history[stored.history.length - 1];
         history = stored.history.slice(0, -1);
+        restoreStealRecap(nextState, history);
       } else {
         if (!body.command || typeof body.command !== "object" || Array.isArray(body.command)) throw new RequestError("Include a game command.");
         const command = { ...body.command } as Record<string, unknown>;
