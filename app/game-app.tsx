@@ -68,7 +68,7 @@ export default function GameApp(){
   labels[kinds[g?.rollEvent?.to??active?.position??0]],now);
  const watchMode=view==='watch'||d?.role==='viewer';
  const canRollHere=!watchMode&&d?.role==='player'&&d.playerId===active?.id&&g?.phase==='board'&&g.turnStatus==='awaiting-roll'&&active?.gift===null&&!g.paused;
- const go=useCallback((v:View)=>{setView(v);setError("");setRestartOpen(false);setRestartWord("");const u=new URL(location.href);u.searchParams.set("view",v);history.pushState({},"",u);window.scrollTo({top:0});},[]);
+ const go=useCallback((v:View)=>{setView(v);setError("");setRestartOpen(false);setRestartWord("");const u=new URL(location.href);if(u.searchParams.get("view")==="rules"&&v!=="rules")u.hash="";u.searchParams.set("view",v);history.pushState({},"",u);window.scrollTo({top:0});},[]);
  const clearAccessCodes=useCallback((clearGenerated=true)=>{
   setKey('');setCode('');setViewerCode('');setSetupCode('');viewerLinkAttempt.current='';setCopied(false);
   if(clearGenerated)setNewKey('');

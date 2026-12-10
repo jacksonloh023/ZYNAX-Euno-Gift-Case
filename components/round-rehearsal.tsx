@@ -32,6 +32,46 @@ const chapters = [
     answers: ["Space 03", "Space 07"], correct: "Space 07",
     retry: "Count two spaces from Mei’s landing. The first step is 06.",
     feedback: "Correct. Jo moves from 05 through 06 to 07. The next roll will start on 07.",
+    next: "Watch a Steal",
+  },
+  {
+    clip: "card-steal", title: "Play a Steal", screen: "My board & host desk",
+    introduction: "It’s Mei’s turn during Heist. Watch the gift numbers on both screens when she plays a Steal.",
+    transcript: "Mei holds gift #24. On My board she taps Use Steal card, selects Jo Lim’s #11 and confirms the exchange attempt. Mei now holds #11 and Jo holds #24. The host sees both gifts locked for this round. Mei’s Steal is spent.",
+    question: "Mei and Jo have swapped. When do their gifts unlock for another board turn?",
+    answers: ["On the next turn", "In the next round"], correct: "In the next round",
+    retry: "A successful Steal locks both gifts for the rest of this round.",
+    feedback: "Both locks clear when the next board round begins.",
+    next: "Watch Firewall",
+  },
+  {
+    clip: "card-firewall", title: "Block with Firewall", screen: "My board & host desk",
+    introduction: "Try the same Heist turn with one difference. This time Jo holds a Firewall.",
+    transcript: "On My board, Jo holds #11 and a Firewall. Mei tries to Steal Jo’s gift with her #24. When she confirms, Jo’s Firewall blocks the exchange automatically. The host sees the block in Recent activity. Jo’s phone still shows #11 as Available. Mei keeps #24, and both cards are spent.",
+    question: "Mei plays a valid Steal against Jo. What should Jo do with the Firewall?",
+    answers: ["Let Firewall activate automatically", "Ask the host to activate it"], correct: "Let Firewall activate automatically",
+    retry: "The game checks Jo’s hand when Mei confirms the exchange.",
+    feedback: "The Firewall blocks one valid incoming Steal automatically.",
+    next: "Watch the final swap",
+  },
+  {
+    clip: "final-swap", title: "The final swap", screen: "My board & host desk",
+    introduction: "In this final-window example, Mei still has a Steal. Follow her request from her phone to the host’s queue.",
+    transcript: "The host opens the final request window. Mei holds #24. She selects Submit final Steal request, chooses Sana Lee with #37, and submits. The host closes submissions, resolves the next request and confirms final ownership. Mei finishes with #37, and Sana with #24.",
+    question: "Mei has submitted her target. When do the gifts change owners?",
+    answers: ["When Mei submits her target", "When the host resolves the swap"], correct: "When the host resolves the swap",
+    retry: "Submission puts Mei in the queue. She can still change or cancel the request while the window is open.",
+    feedback: "The host resolves requests in playing order, then confirms final ownership for pickup.",
+    next: "Watch gift pickup",
+  },
+  {
+    clip: "gift-pickup", title: "Gift pickup", screen: "My board & host desk",
+    introduction: "Follow Mei’s confirmed gift #37 from her phone to the host’s pickup checklist.",
+    transcript: "Mei shows her final gift, #37, on My board. The host opens Gift pickup and searches for #37. The matching row names Mei Tan. When she receives the gift, the host marks it collected. The count changes from 0 of 4 to 1 of 4.",
+    question: "The host has found Mei and #37 on the checklist. When should the host mark it collected?",
+    answers: ["When final ownership is confirmed", "At handover"], correct: "At handover",
+    retry: "Final ownership tells the helper which gift to give Mei. Collection records when Mei actually receives it.",
+    feedback: "Mei shows the final number on her phone. The host checks it against the gift and records the handover.",
     next: "Restart walkthrough",
   },
 ] as const;
@@ -102,21 +142,39 @@ export function RoundRehearsal() {
   const activeChapter = chapters[index];
   const chapterButtons = useRef<(HTMLButtonElement | null)[]>([]);
 
+  useEffect(() => {
+    function readChapterLink() {
+      const fragment = window.location.hash.slice(1);
+      const chapter = !fragment || fragment === "practice-round" ? 0 : chapters.findIndex(item => item.clip === fragment);
+      if (chapter < 0) return;
+      select({index: chapter, playOnOpen: false});
+      if (fragment) document.getElementById(fragment)?.scrollIntoView({block: "start"});
+    }
+    readChapterLink();
+    window.addEventListener("hashchange", readChapterLink);
+    return () => window.removeEventListener("hashchange", readChapterLink);
+  }, []);
+
+  function openChapter(chapter: number, play: boolean) {
+    select({index: chapter, playOnOpen: play});
+    window.history.replaceState(window.history.state, "", "#" + chapters[chapter].clip);
+  }
+
   function nextChapter() {
     const next = (index + 1) % chapters.length;
-    select({index: next, playOnOpen: next !== 0});
+    openChapter(next, next !== 0);
     chapterButtons.current[next]?.focus();
   }
 
   return <section id="practice-round" className="round-rehearsal" aria-labelledby="practice-title" data-chapter={activeChapter.clip}>
     <header className="lesson-intro">
-      <h2 id="practice-title">Watch a round. Try each step.</h2>
-      <p>Follow Mei and Jo on the game screens. Each short recording pauses for a question you can try at your own pace.</p>
+      <h2 id="practice-title">Watch the game. Try each step.</h2>
+      <p>Choose a chapter to see a turn, a card exchange or the gift handover. Each recording ends with a question.</p>
     </header>
     <ol className="lesson-chapters" aria-label="Video chapters">
       {chapters.map((chapter, i) => <li key={chapter.clip}>
-        <button type="button" ref={el => {chapterButtons.current[i] = el;}}
-          aria-current={i === index ? "step" : undefined} onClick={() => select({index: i, playOnOpen: false})}>
+        <button type="button" id={chapter.clip} ref={el => {chapterButtons.current[i] = el;}}
+          aria-current={i === index ? "step" : undefined} onClick={() => openChapter(i, false)}>
           <span aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
           {chapter.title}
         </button>

@@ -10,24 +10,25 @@
 .lesson-intro p, .lesson-notes p, .lesson-feedback, .lesson-video-error { line-height: 1.5; }
 .lesson-intro p { max-width: 66ch; }
 .lesson-chapters {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
   list-style: none;
   margin: clamp(1.2rem, 3vw, 2rem) 0 0;
   padding: 0;
   border: 1px solid var(--color-rule);
   border-bottom: 0;
+  background: var(--color-rule);
 }
-.lesson-chapters li { min-width: 0; }
-.lesson-chapters li + li { border-inline-start: 1px solid var(--color-rule); }
+.lesson-chapters li { flex: 1 1 0%; min-width: 0; }
 .lesson-chapters button {
   display: flex;
   align-items: center;
-  gap: .65rem;
+  gap: .45rem;
   width: 100%;
   height: 100%;
   min-height: 44px;
-  padding: .65rem clamp(.55rem, 1.7vw, 1.1rem);
+  padding: .65rem clamp(.45rem, 1.1vw, .9rem);
   color: var(--color-bookcloth);
   background: var(--color-linen);
   text-align: start;
@@ -88,8 +89,11 @@
 .lesson-next span { margin-inline-start: .35rem; }
 .lesson-feedback:not(:empty), .lesson-video-error { margin: .8rem 0; }
 .round-rehearsal :is(video, button, summary):focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+@media (max-width: 65rem) {
+  .lesson-chapters li { flex-basis: calc(25% - 1px); }
+}
 @media (max-width: 40rem) {
-  .lesson-chapters button { flex-direction: column; align-items: start; justify-content: flex-start; gap: .28rem; }
+  .lesson-chapters li { flex-basis: calc(50% - 1px); }
   .lesson-notes { gap: 0; }
   .lesson-transcript { flex-basis: 100%; }
 }

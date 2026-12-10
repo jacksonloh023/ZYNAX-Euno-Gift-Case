@@ -59,6 +59,7 @@
 }
 .guide-practice-link:hover { background: var(--color-navy); }
 .guide-flow-link { color: var(--color-felt); text-underline-offset: .25em; }
+.guide-lesson-link { display: inline-block; margin-top: .45rem; color: var(--color-felt); text-underline-offset: .2em; }
 .guide-cover-art { position: relative; min-height: 18rem; overflow: hidden; background: var(--color-bookcloth); }
 .guide-cover-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 62% 47%; }
 .guide-screens, .guide-flow, .guide-spaces, .guide-heist { margin-block: var(--guide-gap); }

@@ -3,7 +3,7 @@ import {PlayGuide} from "@/components/play-guide";
 
 export const metadata: Metadata = {
   title: "How to play · The Christmas Gift Case",
-  description: "Learn how the board works and play a practice round with Euno."
+  description: "Watch Euno’s gift exchange from the first roll to pickup. Practise using Steal and Firewall, requesting a final swap and collecting your gift."
 };
 
 export default function HowToPlay() {
