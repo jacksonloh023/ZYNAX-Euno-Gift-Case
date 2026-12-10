@@ -146,6 +146,33 @@
 .host-content .current-row { box-shadow: inset 3px 0 var(--color-wax); }
 .host-content .viewer-card { border-radius: 2px; border-inline-start: 4px solid var(--color-brass); }
 .host-content .challenge-list button:hover { background: var(--color-overlay); }
+.challenge-bank-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.challenge-bank-heading p { max-width: 60ch; margin-top: .45rem; }
+.challenge-bank-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-areas: "list editor";
+  align-items: start;
+  gap: clamp(1rem, 3vw, 3rem);
+  margin-top: 1.25rem;
+}
+.challenge-bank .challenge-list { grid-area: list; min-width: 0; max-height: 66dvh; margin: 0; overflow: auto; }
+.challenge-bank .challenge-list button { padding: .85rem; min-height: 44px; }
+.challenge-bank .challenge-list strong { min-width: 0; overflow-wrap: anywhere; }
+.challenge-bank .challenge-list button[aria-current] { background: var(--color-paper-2); box-shadow: inset 3px 0 var(--color-felt); }
+.challenge-bank-editor { grid-area: editor; min-width: 0; padding: clamp(.85rem, 2vw, 1.5rem); border: 1px solid var(--color-rule); border-top: 3px solid var(--color-brass); background: var(--color-paper-2); }
+.challenge-bank-editor h3 { font: 600 1.65rem/1.1 var(--font-display); }
+.challenge-bank-editor input, .challenge-bank-editor textarea { max-width: 100%; min-width: 0; scroll-margin: 1rem; }
+.challenge-bank-editor textarea { resize: vertical; }
+.challenge-bank-saved { color: var(--color-felt); font-weight: 600; }
+.challenge-bank-conflict { display: grid; gap: .75rem; padding: .9rem; border-inline-start: 3px solid var(--color-wax); background: var(--color-parchment); }
+.challenge-bank-conflict dl { display: grid; gap: .18rem; margin: 0; }
+.challenge-bank-conflict dt { font-weight: 600; }
+.challenge-bank-conflict dd { overflow-wrap: anywhere; white-space: pre-wrap; margin: 0 0 .45rem; }
+@media (max-width: 720px) {
+  .challenge-bank-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "editor" "list"; }
+  .challenge-bank .challenge-list { max-height: none; }
+}
 .host-content .host-title-actions .button-danger {
   color: var(--color-error);
   background: transparent;

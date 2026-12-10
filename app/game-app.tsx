@@ -4,6 +4,7 @@ import {Button} from "@/components/ui/button";
 import {CaseBriefing} from "@/components/case-briefing";
 import {PlayGuide} from "@/components/play-guide";
 import {ViewerAccess,type ViewerInvitation} from "@/components/viewer-access";
+import {ChallengeBank,type ChallengeDraft} from "@/components/challenge-bank";
 import {GiftPickupChecklist} from "@/components/gift-pickup";
 import {Dice} from "@/components/dice";
 import {LiveRollDie} from "@/components/live-roll-die";
@@ -64,7 +65,7 @@ export default function GameApp(){
  const dataRef=useRef<Data|null>(null),fullRead=useRef<FullRead|null>(null);
  const [tab,setTab]=useState("live"),[verdict,setVerdict]=useState<"pass"|"fail"|null>(null),[target,setTarget]=useState(""),[targetScreen,setTargetScreen]=useState<"board"|"player"|null>(null),[playerTab,setPlayerTab]=useState("case");
  const [code,setCode]=useState(""),[key,setKey]=useState(""),[newKey,setNewKey]=useState(""),[copied,setCopied]=useState(false),[roster,setRoster]=useState(""),[title,setTitle]=useState("The Christmas Gift Case");
- const [settings,setSettings]=useState({maxRounds:5,turnSeconds:18,challengeSeconds:8,finalSeconds:120}),[edit,setEdit]=useState<C>({id:"",prompt:"",answer:"",duration:8});
+ const [settings,setSettings]=useState({maxRounds:5,turnSeconds:18,challengeSeconds:8,finalSeconds:120}),[challengeDraft,setChallengeDraft]=useState<ChallengeDraft|null>(null);
  const g=d?.game??null,active=g?.players[g.currentIndex],me=g?.players.find(p=>p.id===d?.playerId),host=d?.role==="host";
  const seconds=g?.deadline?Math.ceil((g.deadline-now)/1000):0;
  const exchangeTargets=useMemo(()=>g&&me?g.players.filter(p=>p.id!==me.id&&p.gift!==null):[],[g,me]);
@@ -91,7 +92,7 @@ export default function GameApp(){
  },[]);
  const clearPrivateDrafts=useCallback(()=>{
   cardRetry.current=null;
-  setRoster('');setTarget('');setTargetScreen(null);setEdit({id:'',prompt:'',answer:'',duration:8});setVerdict(null);
+  setRoster('');setTarget('');setTargetScreen(null);setChallengeDraft(null);setVerdict(null);
   setRestartOpen(false);setRestartWord('');setTab('live');setPlayerTab('case');
  },[]);
  const acceptData=useCallback((value:Data)=>{
@@ -100,6 +101,7 @@ export default function GameApp(){
   // A new identity or public downgrade must win over the old identity's revision.
   if(previous&&sameIdentity&&previous.revision>value.revision)return;
   if(!sameIdentity){clearAccessCodes();clearPrivateDrafts();}
+  else if(previous?.game?.id!==value.game?.id)setChallengeDraft(null);
   dataRef.current=value;setD(value);
  },[clearAccessCodes,clearPrivateDrafts]);
  const abortFullRead=useCallback((owner?:string)=>{const pending=fullRead.current;if(!pending||owner!==undefined&&pending.identity!==owner)return;fullRead.current=null;pending.controller.abort();},[]);
@@ -352,7 +354,9 @@ export default function GameApp(){
  <div className="host-live-bottom"><section><h2>Turn order</h2><div className="table-scroll"><table><thead><tr><th>Order / Detective</th><th>Gift</th><th>Private cards</th><th>Status</th></tr></thead><tbody>{g.players.map((p,i)=><tr key={p.id} className={i===g.currentIndex?"current-row":""}><td>{String(i+1).padStart(2,"0")} / {p.name}</td><td>{number(p.gift)}</td><td>{cardInventory(p).map(card=>`${card.name} × ${card.held}${card.waiting?` (${card.waiting} ready next round)`:''}`).join(', ')||'None'}</td><td>{g.phase==="finished"?"Final":i===g.currentIndex?"Current detective":p.gift!==null?"Gift revealed":"Dice turn pending"}</td></tr>)}</tbody></table></div></section><section className="activity"><h2>Recent activity</h2>{g.log.slice(-6).reverse().map((l,i)=><p key={`${l.at}-${i}`}>{l.message}</p>)}</section></div></>}
  {tab==="pickup"&&<GiftPickupChecklist finished={g.phase==="finished"} players={g.players} pickups={g.pickups} busy={busy} onChange={(playerId,gift,collected)=>void cmd("setPickup",{playerId,gift,collected})}/>}
  {tab==="participants"&&<section><div className="section-title"><h2>Participant register</h2><Button variant="secondary" onClick={()=>download("euno-private-invitations.csv",[["Detective","Private player code"],...g.players.map(p=>[p.name,d?.playerCodes?.find(c=>c.id===p.id)?.code])])}>Export private invitations</Button></div><p className="helper">Keep invitation codes private. Do not project this register.</p><div className="registration-layout"><div className="table-scroll"><table><thead><tr><th>Order</th><th>Detective</th><th>Private code</th></tr></thead><tbody>{g.players.map((p,i)=><tr key={p.id}><td>{i+1}</td><td>{p.name}</td><td><code>{d?.playerCodes?.find(c=>c.id===p.id)?.code}</code></td></tr>)}</tbody></table></div><form onSubmit={e=>{e.preventDefault();void cmd("setRoster",{roster:rosterOf(roster)});}}><Field label="Playing order" hint="One name per line. Finalize the order before starting."><textarea rows={10} value={roster} disabled={g.phase!=="lobby"} onChange={e=>setRoster(e.target.value)}/></Field><Button type="submit" disabled={busy||g.phase!=="lobby"}>Save participant list</Button><small>Saving participants starts a new undo history.</small>{g.phase!=="lobby"&&<small>The roster is locked during play to preserve ownership and turn order.</small>}</form></div></section>}
- {tab==="challenges"&&<section className="registration-layout"><div><h2>Challenge bank</h2><p>Answers stay private. Every result needs the host’s confirmed verdict.</p><div className="challenge-list">{g.challengeBank?.map(c=><button key={c.id} type="button" onClick={()=>setEdit({...c})}><strong>{c.prompt}</strong><span>{c.duration} seconds</span></button>)}</div><Button variant="secondary" onClick={()=>setEdit({id:`clue-${Date.now()}`,prompt:"",answer:"",duration:g.settings.challengeSeconds})}>Add challenge</Button></div><form onSubmit={e=>{e.preventDefault();void cmd("saveChallenge",{challenge:{...edit,id:edit.id||`clue-${Date.now()}`}});}}><h2>Edit a clue</h2><Field label="Challenge prompt"><textarea rows={4} required value={edit.prompt} onChange={e=>setEdit({...edit,prompt:e.target.value})}/></Field><Field label="Host-only reference answer"><textarea rows={3} required value={edit.answer} onChange={e=>setEdit({...edit,answer:e.target.value})}/></Field><Field label="Answering time in seconds"><input type="number" min={3} max={120} value={edit.duration} onChange={e=>setEdit({...edit,duration:Number(e.target.value)})}/></Field><Button type="submit" disabled={busy||g.phase!=="lobby"}>Save challenge</Button>{g.phase!=="lobby"&&<small>Prepare the bank before starting the game.</small>}</form></section>}
+ {tab==="challenges"&&<ChallengeBank bank={g.challengeBank??[]} defaultSeconds={g.settings.challengeSeconds} busy={busy}
+   draft={challengeDraft} setDraft={setChallengeDraft} error={error}
+   save={async(challenge,previous)=>!!await cmd("saveChallenge",{challenge,previous})}/>}
  {tab==="settings"&&<form className="settings-form" onSubmit={e=>{e.preventDefault();void cmd("settings",settings);}}><h2>Game settings</h2><p>The round limit is a ceiling. The host can start recovery at the event time cutoff.</p>{[["maxRounds","Maximum board rounds",1,20],["turnSeconds","Turn timer (seconds)",5,3600],["challengeSeconds","Default answering time (seconds)",3,120],["finalSeconds","Final request window (seconds)",10,3600]].map(([k,l,min,max])=><Field key={k} label={String(l)}><input type="number" min={Number(min)} max={Number(max)} value={settings[k as keyof typeof settings]} onChange={e=>setSettings({...settings,[k]:Number(e.target.value)})}/></Field>)}<Button type="submit" disabled={busy||g.phase!=="lobby"}>Apply settings</Button>{g.phase!=="lobby"&&<small>Settings are locked once play begins.</small>}</form>}
  {tab==="viewers"&&<ViewerAccess viewers={d?.viewers||[]} busy={busy} onManage={async change=>!!await post({type:"viewerAccess",...change,expectedRevision:d?.revision})}/>}
  <footer className="host-footer"><span>Progress saved after each accepted action</span><Button variant="secondary" onClick={()=>download("euno-gift-ownership.csv",[["Detective","Gift","Final"],...g.players.map(p=>[p.name,p.gift,g.phase==="finished"?"Yes":"No"])])}>Export ownership list</Button><Button variant="ghost" onClick={async()=>{if(await post({type:"logout"}))go("home");}}>Sign out of host desk</Button></footer></div>;}

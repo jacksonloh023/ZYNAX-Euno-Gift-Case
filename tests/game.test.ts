@@ -54,6 +54,40 @@ test('challenge expiry waits for a host verdict and cannot be bypassed or auto-f
   s = run(s, 'verdict', { result: 'pass' }, deadline + 50000);
   assert.equal(s.players[0].gift, s.players[0].allocation);
 });
+test('editing the bank retains the live clue and timer, and the next draw uses the saved version', () => {
+  const live = completedRoll(started(), player('p1'), 2000, () => 0);
+  const replacement = { ...live.challenge!, prompt: 'Find the next witness.', answer: 'Euno', duration: 17 };
+  const saved = applyCommand(live, { type: 'saveChallenge', challenge: replacement }, host, live.deadline! + 1);
+  assert.deepEqual(saved, { ...live, revision: live.revision + 1, challengeBank: [replacement, ...live.challengeBank.slice(1)] });
+  assert.deepEqual(publicView(saved, undefined, true).challenge, live.challenge);
+  assert.equal(publicView(saved, 'p1').challenge.answer, undefined);
+  assert.ok(!JSON.stringify(publicView(saved)).includes('"answer"'));
+  const verdict = applyCommand(saved, { type: 'verdict', result: 'fail' }, host, 14000);
+  const next = applyCommand(verdict, { type: 'next' }, host, 14001);
+  const rolling = applyCommand(next, { type: 'roll' }, player('p2'), 14002, () => 0.35);
+  const drawn = applyCommand(rolling, { type: 'tick' }, host, rolling.deadline!, () => 0);
+  assert.deepEqual(drawn.challenge, replacement);
+  assert.equal(drawn.deadline, rolling.deadline! + 17000);
+});
+test('hosts can add bank entries while paused, rolling, or in a later phase without playing the game', () => {
+  const lobby = createGame('case', 'ROOM', roster(), 0);
+  const rolling = applyCommand(started(), { type: 'roll' }, player('p1'), 2000, () => 0);
+  const paused = applyCommand(rolling, { type: 'pause' }, host, 2800);
+  const recovery = run(started(), 'recovery');
+  const window = run(recovery, 'openFinal');
+  const closed = run(window, 'closeFinal');
+  const finished = run(closed, 'finish');
+  const challenge = { id: 'bonus', prompt: 'Who found the missing key?', answer: 'Euno', duration: 12 };
+  const command = { type: 'saveChallenge', challenge };
+  for (const snapshot of [lobby, paused, rolling, recovery, window, closed, finished]) {
+    const saved = applyCommand(snapshot, command, host, 500000);
+    assert.deepEqual(saved, { ...snapshot, revision: snapshot.revision + 1, challengeBank: [...snapshot.challengeBank, challenge] });
+    assert.equal(applyCommand(saved, command, host), saved);
+  }
+  const saved = applyCommand(paused, command, host);
+  const restarted = applyCommand(saved, { type: 'restart', confirmation: 'RESTART' }, host);
+  assert.deepEqual(restarted.challengeBank, saved.challengeBank);
+});
 test('failed challenges give no gift and no reroll in the same turn', () => {
   let s = completedRoll(started(), player('p1'), 2000, () => 0);
   s = run(s, 'verdict', { result: 'fail' });

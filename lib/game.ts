@@ -161,6 +161,22 @@ export function applyCommand(state: State, command: any, actor: Actor, now = Dat
   check(command && typeof command.type === 'string', 'A command type is required.');
   check(actor?.role === 'host' || actor?.role === 'player', 'A valid actor is required.');
   if (actor.role !== 'host') check(['roll', 'steal', 'request'].includes(command.type) && state.players.some(p => p.id === actor.playerId), 'Only the host may perform this action.');
+  if (command.type === 'saveChallenge') {
+    // Editing the bank must never advance a timer or modify an already drawn clue.
+    const c = command.challenge;
+    check(c && typeof c.id === 'string' && c.id.length > 0 && c.id.length <= 100, 'Challenge needs an ID.');
+    check(typeof c.prompt === 'string' && c.prompt.trim().length > 0 && c.prompt.length <= 2000, 'Challenge needs a prompt.');
+    check(typeof c.answer === 'string' && c.answer.trim().length > 0 && c.answer.length <= 2000, 'Challenge needs a host answer.');
+    const challenge: Challenge = { id: c.id, prompt: c.prompt.trim(), answer: c.answer.trim(), duration: integer(c.duration, 3, 3600, 'Challenge duration') };
+    const index = state.challengeBank.findIndex(entry => entry.id === challenge.id);
+    const previous = state.challengeBank[index];
+    if (previous && previous.prompt === challenge.prompt && previous.answer === challenge.answer && previous.duration === challenge.duration) return state;
+    const edited = structuredClone(state);
+    if (index === -1) edited.challengeBank.push(challenge);
+    else edited.challengeBank[index] = challenge;
+    edited.revision++;
+    return edited;
+  }
   if (command.type === 'restart') {
     check(actor.role === 'host', 'Only the host may restart the game.');
     check(command.confirmation === 'RESTART', 'Type RESTART to confirm restarting the game.');
@@ -193,14 +209,6 @@ export function applyCommand(state: State, command: any, actor: Actor, now = Dat
       if (command.challengeSeconds !== undefined) for (const c of s.challengeBank) if (c.duration === s.settings.challengeSeconds) c.duration = integer(command.challengeSeconds, 3, 3600, 'Challenge duration');
       for (const key of ['turnSeconds', 'challengeSeconds', 'finalSeconds'] as const) if (command[key] !== undefined) s.settings[key] = integer(command[key], key === 'challengeSeconds' ? 3 : key === 'turnSeconds' ? 5 : 10, 3600, key);
       break;
-    }
-    case 'saveChallenge': {
-      host(); phase('lobby'); const c = command.challenge;
-      check(c && typeof c.id === 'string' && c.id.length > 0 && c.id.length <= 100, 'Challenge needs an ID.');
-      check(typeof c.prompt === 'string' && c.prompt.trim().length > 0 && c.prompt.length <= 2000, 'Challenge needs a prompt.');
-      check(typeof c.answer === 'string' && c.answer.trim().length > 0 && c.answer.length <= 2000, 'Challenge needs a host answer.');
-      const challenge: Challenge = { id: c.id, prompt: c.prompt.trim(), answer: c.answer.trim(), duration: integer(c.duration, 3, 3600, 'Challenge duration') };
-      const i = s.challengeBank.findIndex(x => x.id === c.id); if (i < 0) s.challengeBank.push(challenge); else s.challengeBank[i] = challenge; break;
     }
     case 'start': {
       host(); phase('lobby'); check(s.players.length >= 2, 'At least two detectives are needed.');

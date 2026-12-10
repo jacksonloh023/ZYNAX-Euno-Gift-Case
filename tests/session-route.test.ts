@@ -52,6 +52,77 @@ function login(cookieToken?: string) {
   return post({ type: 'viewerJoin', code: 'VIEW-DUMMY' }, cookieToken);
 }
 
+test('a host bank save survives unrelated live updates and protects edits from a second host screen', async () => {
+  const initial = fixture();
+  const original = initial.state.challengeBank[0];
+  const revision = initial.revision;
+  const concurrent = structuredClone(initial);
+  concurrent.state.currentIndex = 1;
+  concurrent.state.revision = ++concurrent.revision;
+  configureMockStore(initial, {conflictOnceWith: concurrent});
+
+  const mine = {...original, prompt: 'Which clue did the detective find?'};
+  const save = (challenge: typeof original, previous: typeof original | null, expectedRevision = revision) =>
+    post({type: 'command', expectedRevision, command: {type: 'saveChallenge', challenge, previous}}, hostToken);
+  assert.equal((await save(mine, original)).status, 200);
+  const saved = inspectMockStore().stored!;
+  assert.equal(saved.state.currentIndex, 1);
+  assert.equal(saved.revision, concurrent.revision + 1);
+  assert.deepEqual(saved.state.challengeBank[0], mine);
+  assert.deepEqual(saved.auth, initial.auth);
+
+  const theirs = {...original, answer: 'A different answer from the other host.'};
+  // Even a host who has polled the latest revision can still be editing an older draft.
+  const conflict = await save(theirs, original, saved.revision);
+  assert.equal(conflict.status, 409);
+  assert.deepEqual((await conflict.json()).game.challengeBank[0], mine);
+  assert.equal((await save(mine, original)).status, 200);
+  assert.equal(inspectMockStore().stored!.revision, saved.revision);
+
+  const added = {...original, id: 'new-fixture-clue', prompt: 'Another clue'};
+  assert.equal((await save(added, null)).status, 200);
+  assert.equal((await save(added, null)).status, 200);
+  assert.equal((await save({...added, duration: 31}, null)).status, 409);
+  assert.equal(inspectMockStore().stored!.state.challengeBank.filter(clue => clue.id === added.id).length, 1);
+});
+
+test('only the host may edit the challenge bank, including while a live clue awaits its timer tick', async () => {
+  const stored = fixture(1);
+  stored.state.paused = false;
+  stored.state.pauseRemaining = null;
+  stored.state.turnStatus = 'challenge';
+  stored.state.challenge = structuredClone(stored.state.challengeBank[0]);
+  stored.state.deadline = Date.now() - 1000;
+  configureMockStore(stored);
+  const original = stored.state.challenge;
+  const edited = { ...original, prompt: 'Who left the map?', answer: 'The cartographer', duration: 14 };
+  const save = (challenge: typeof edited, token?: string) => post({
+    type: 'command', expectedRevision: stored.revision, command: { type: 'saveChallenge', challenge },
+  }, token);
+  assert.equal((await save(edited, playerToken)).status, 403);
+  assert.equal((await save(edited, viewerToken)).status, 403);
+  assert.equal((await save(edited)).status, 401);
+  for (const change of [{prompt: ' '}, {answer: ''}, {duration: 0}, {id: ''}]) {
+    assert.equal((await save({...edited, ...change}, hostToken)).status, 400);
+  }
+  assert.deepEqual(inspectMockStore().stored, stored);
+  const response = await save(edited, hostToken);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).game.challenge, original);
+  const after = inspectMockStore().stored!;
+  assert.deepEqual(after.state, { ...stored.state, revision: stored.revision + 1, challengeBank: [edited, ...stored.state.challengeBank.slice(1)] });
+  assert.deepEqual(after.auth, stored.auth);
+  for (const token of [playerToken, viewerToken]) {
+    const projection = await (await GET(new Request('https://game.test/api/game', {
+      headers: { cookie: 'euno_session=' + token },
+    }))).json();
+    assert.equal(projection.game.turnStatus, 'awaiting-verdict');
+    assert.equal(projection.game.challenge.prompt, original.prompt);
+    assert.equal(projection.game.challenge.answer, undefined);
+    assert.equal(projection.game.challengeBank[0].answer, undefined);
+  }
+});
+
 function cardRoom() {
   const stored = fixture();
   const roster = ['Guard', 'Third', 'Second', 'Fourth', 'Other'].map((name, i) => ({name, contributed: i + 1}));

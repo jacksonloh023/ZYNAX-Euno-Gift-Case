@@ -1,4 +1,4 @@
-import { applyCommand, createGame, hasPendingFinalRequests, publicView, type State } from "@/lib/game";
+import { applyCommand, createGame, hasPendingFinalRequests, publicView, type Challenge, type State } from "@/lib/game";
 import { commitGame, initializeGame, loadGame, updateCardGame, type PrivateAuth, type Session, type StoredGame } from "@/lib/store";
 
 import { resolveIdentity as identity, updateViewerAccess } from "@/lib/access";
@@ -13,6 +13,15 @@ const MAX_BODY = 32 * 1024;
 const DEMO_NAMES = ["Avery", "Jordan", "Sam", "Riley", "Morgan", "Casey", "Taylor", "Jamie"];
 
 type RosterEntry = { name: string; contributed: number };
+type ChallengeEdit = {type: 'saveChallenge'; challenge?: Partial<Challenge>; previous?: Challenge | null};
+
+function matchesOriginalClue(state: State, edit: ChallengeEdit): boolean {
+  const current = state.challengeBank.find(clue => clue.id === edit.challenge?.id);
+  const original = edit.previous;
+  if (!current) return original === null;
+  return !!original && current.id === original.id && current.prompt === original.prompt &&
+    current.answer === original.answer && current.duration === original.duration;
+}
 
 class RequestError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -232,10 +241,14 @@ export async function POST(request: Request): Promise<Response> {
       }
       throw new RequestError("The game is busy. Please try signing out again.", 409);
     }
+    const bankEdit = body.type === 'command' && (body.command as {type?: string} | null)?.type === 'saveChallenge'
+      ? body.command as ChallengeEdit : null;
+    const checkOriginal = bankEdit !== null && Object.hasOwn(bankEdit, 'previous');
     for (let attempt = 0; attempt < 5; attempt++) {
       const loaded = await loadGame();
       if (!loaded) throw new RequestError("This event has not been set up yet.", 409);
-      const stored = await advanceTimers(loaded);
+      // Bank edits only affect future draws, even if a live timer has just expired.
+      const stored = bankEdit ? loaded : await advanceTimers(loaded);
       const now = Date.now();
       if (body.type === "hostLogin" || body.type === "join" || body.type === "viewerJoin") {
         if (typeof body.code !== "string" || body.code.length > 100) throw new RequestError("Enter your access code.", 401);
@@ -265,7 +278,10 @@ export async function POST(request: Request): Promise<Response> {
       if (who.role === "public") throw new RequestError("Sign in as the host or join with your personal player code.", 401);
       if (who.role === "viewer") throw new RequestError("View-only accounts cannot change the game.", 403);
       if (!Number.isSafeInteger(body.expectedRevision) || (body.expectedRevision as number) < 1) throw new RequestError("Include the current expectedRevision with your update.");
-      if (body.expectedRevision !== stored.revision) return json({ error: "The game changed. Review the latest state and try again.", ...projection(stored, sessionHash) }, 409);
+      if (bankEdit && who.role !== 'host') throw new RequestError("Only the host may edit challenges.", 403);
+      if (body.expectedRevision !== stored.revision && (!checkOriginal || (body.expectedRevision as number) > stored.revision)) {
+        return json({ error: "The game changed. Review the latest state and try again.", ...projection(stored, sessionHash) }, 409);
+      }
       if (body.type === "viewerAccess") {
         if (who.role !== "host") throw new RequestError("Only the host may manage viewer access.", 403);
         let auth: PrivateAuth;
@@ -293,9 +309,12 @@ export async function POST(request: Request): Promise<Response> {
         try { nextState = applyCommand(stored.state, command, { role: who.role, playerId: who.playerId }, now); }
         catch (error) { throw new RequestError(error instanceof Error ? error.message : "This action is not available."); }
         if (nextState === stored.state) return json(projection(stored, sessionHash));
+        if (checkOriginal && !matchesOriginalClue(stored.state, bankEdit)) {
+          return json({error: 'This clue was edited on another host screen. Review the saved version before saving again.', ...projection(stored, sessionHash)}, 409);
+        }
         history = ['setRoster', 'restart'].includes(command.type) ? [] : [...stored.history, stored.state].slice(-30);
       }
-      const auth = syncPlayerCredentials(stored.auth, nextState, stored.state, reissue);
+      const auth = bankEdit ? stored.auth : syncPlayerCredentials(stored.auth, nextState, stored.state, reissue);
       if (body.type === 'undo' || reissue || (body.command as {type?: string} | undefined)?.type === 'restart') {
         auth.cardBarrier = stored.revision + 1;
         delete auth.cardReceipts;
@@ -312,8 +331,7 @@ export async function POST(request: Request): Promise<Response> {
       }
       const saved = await commitGame(stored, { ...stored, state: nextState, history, auth });
       if (saved) return json(projection(saved, sessionHash));
-      // Reload and recheck expectedRevision. An action is never silently
-      // replayed against a different board, turn, roster, or deadline.
+      // Retry against the latest row, checking the original clue or the full revision again.
     }
     const latest = await loadGame();
     return json({ error: "The game is busy. Review the latest state and try again.", ...projection(latest, sessionHash) }, 409);
