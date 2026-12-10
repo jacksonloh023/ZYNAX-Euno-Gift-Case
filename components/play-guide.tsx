@@ -12,7 +12,7 @@ type GuideProps = {
 
 const screens = [
   {kind: "phone", title: "My board", detail: "Sign in on your phone with your player code. My case holds your roll button, gift and secret cards. Open Gift holders to look up a number."},
-  {kind: "screen", title: "Live board", detail: "Follow the same roll on the projector. Watch for the detective’s name, the landing space and any revealed gift. On your own screen, select My board to return."},
+  {kind: "screen", title: "Live board", detail: "The projector shows each roll, landing and revealed gift. On your signed-in phone, the same board also lets you play a ready Steal. Select My board to return to your case."},
   {kind: "desk", title: "Host desk", detail: "The host calls each turn, can pause the clock, and confirms Pass or Fail after an answer. Wait for that verdict before moving on."},
 ] as const;
 
@@ -78,13 +78,13 @@ export function PlayGuide({returnLabel = "Back to briefing", onReturn, maxRounds
       <section className="guide-heist" aria-labelledby="guide-card-title">
         <div className="guide-heist-intro">
           <h2 id="guide-card-title">Playing your cards</h2>
-          <p>Open <strong>My board</strong> to see which cards are ready. A card drawn in round 1 becomes ready in round 2. While the game is running, you can play a ready Steal yourself as soon as you and your target have eligible gifts.</p>
+          <p>Open <strong>My board</strong> to see your cards. A card drawn in round 1 becomes ready in round 2. Once you have a gift and a ready Steal, you can choose any other detective who holds a gift, even during someone else’s turn.</p>
         </div>
         <dl className="guide-cards">
-          <div><dt><img src="/assets/steal.svg" alt="" width="26" height="26"/>Steal</dt><dd>Choose <strong>Use Steal card</strong>, select a gift holder, then confirm. A successful request exchanges your current gifts and sends both players a notification. Another player can target the same detective for their new gift.<br/><a className="guide-lesson-link" href="#card-steal">Watch a Steal</a></dd></div>
+          <div><dt><img src="/assets/steal.svg" alt="" width="26" height="26"/>Steal</dt><dd>On <strong>Live board</strong> or <strong>My board</strong>, choose <strong>Use Steal card</strong>. Select another gift holder and confirm. You exchange the gifts you each hold, whoever brought them. Both players receive a notification.<br/><a className="guide-lesson-link" href="#card-steal">Watch a Steal</a></dd></div>
           <div><dt><img src="/assets/firewall.svg" alt="" width="26" height="26"/>Firewall</dt><dd>One ready Firewall automatically blocks the first valid incoming Steal and spends both cards. If you have no Firewall left, the next valid Steal succeeds. Requests are processed in the order the game receives them.<br/><a className="guide-lesson-link" href="#card-firewall">Watch a Firewall block</a></dd></div>
         </dl>
-        <details className="guide-exchange-detail"><summary>How does the final queue work?</summary><p>You can cancel before the window closes. Choosing a new target puts your revised request at the back of the line. When the game processes it, you and your target must each hold a gift, and neither of you can receive your own contribution. If an earlier swap makes your request invalid, you keep your card and your attempt ends. A ready Firewall still protects its owner. Unused cards expire when the host confirms final ownership.</p></details>
+        <details className="guide-exchange-detail"><summary>How does the final queue work?</summary><p>On Live board or My board, use <strong>Submit final Steal request</strong> and choose any other gift holder. You can cancel before the window closes. Choosing a new target puts your revised request at the back of the line. If someone else swaps with your target first, your request uses the gift your target now holds. A ready Firewall still protects its owner. Unused cards expire when the host confirms final ownership.</p></details>
       </section>
 
       <footer className="guide-return">

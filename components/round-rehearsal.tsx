@@ -35,13 +35,13 @@ const chapters = [
     next: "Watch a Steal",
   },
   {
-    clip: "card-steal", title: "Play a Steal", screen: "My board & host desk",
+    clip: "card-steal", title: "Play a Steal", screen: "Live board, My board & host desk",
     introduction: "Mei has a gift and a ready Steal. Watch what happens when she uses it during another detective’s turn.",
-    transcript: "Mei has gift #24 and a Steal from an earlier round. She opens Use Steal card on My board, chooses Jo Lim and confirms. Mei receives #11 and Jo receives #24. Both players are notified. The host can follow the exchange in Recent activity.",
-    question: "Mei drew a Steal in round 1. When can she use it if both players have eligible gifts?",
+    transcript: "Mei has gift #24 and a ready Steal. On her signed-in Live board she opens Use Steal card, selects Sam’s #41 and confirms. Mei gets #41. Sam’s My board shows that he gave #41 and received #24. The host sees the exchange in Recent activity.",
+    question: "Mei drew a Steal in round 1. If she and Sam both have gifts, when can she use it?",
     answers: ["As soon as round 2 starts", "After the host approves it"], correct: "As soon as round 2 starts",
     retry: "New cards become ready the following round. The game checks the gifts when Mei confirms.",
-    feedback: "Mei can use her ready Steal even while someone else takes their turn.",
+    feedback: "Mei can choose any other gift holder from Live board or My board, even while someone else takes their turn.",
     next: "Watch Firewall",
   },
   {

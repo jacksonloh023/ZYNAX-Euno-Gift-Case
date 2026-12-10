@@ -116,7 +116,6 @@ function attempt(s: State, p: Player, targetId: string, now: number): { status: 
   if (!target || target.id === p.id) return cancelled('Choose another detective.');
   if (p.gift === null || target.gift === null) return cancelled('Both detectives must have gifts.');
   if (readyCardCount(p, 'steal') < 1) return cancelled('An active Steal card is required.');
-  if (p.contributed === target.gift || target.contributed === p.gift) return cancelled("A swap cannot return a detective's own contributed gift.");
   const actorGift = p.gift, targetGift = target.gift;
   p.cards.splice(p.cards.indexOf('steal'), 1);
   const blocked = readyCardCount(target, 'firewall') > 0;
@@ -311,7 +310,15 @@ export function publicView(state: State, playerId?: string, host = false): any {
   for (const player of view.players) if (player.id !== playerId) delete player.swapNotices;
   if (host) { view.requestOrder = finalOrder(state); return view; }
   delete view.pickups;
-  for (const player of view.players) { delete player.allocation; if (player.id !== playerId) { delete player.contributed; player.cardCount = player.cards.length; delete player.cards; delete player.pendingCards; } }
+  for (const player of view.players) {
+    delete player.allocation;
+    delete player.contributed;
+    if (player.id !== playerId) {
+      player.cardCount = player.cards.length;
+      delete player.cards;
+      delete player.pendingCards;
+    }
+  }
   view.challengeBank = view.challengeBank.map(({ id, prompt, duration }: Challenge) => ({ id, prompt, duration }));
   if (view.challenge) delete view.challenge.answer;
   if (view.phase === 'final-window') {

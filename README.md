@@ -15,9 +15,9 @@ Open [How to Play on localhost](http://localhost:3000/how-to-play) or select **H
 
 All detectives move one shared marker. If Mei rolls 4 from space 01 and lands on 05, Jo starts on 05. A roll of 2 moves through 06 and lands on 07. After 12 the marker continues on 01.
 
-Cards drawn in a round become ready at the start of the next round. Cards drawn in the last round are ready for the final exchange. While the board is running, a detective holding a gift and a ready Steal can choose another gift holder on **My board**, even during someone else’s turn. A ready Firewall automatically blocks one valid Steal. Both cards are spent on a block.
+Cards drawn in a round become ready at the start of the next round. Cards drawn in the last round are ready for the final exchange. While the board is running, a signed-in detective holding a gift and a ready Steal can choose any other gift holder on **Live board** or **My board**, even during someone else’s turn. A ready Firewall automatically blocks one valid Steal. Both cards are spent on a block.
 
-Steals are processed in the order the game receives them. Each one targets the chosen detective’s current gift. For example, if Jo has one Firewall, it blocks Mei’s first attempt. Sam’s later attempt can then swap gifts with Jo. The detectives involved see a private notification. A swap that would return someone’s own contribution is ineligible.
+Steals are processed in the order the game receives them. Each one targets the chosen detective’s current gift, whoever originally brought it. For example, if Jo has one Firewall, it blocks Mei’s first attempt. Sam’s later attempt can then swap gifts with Jo. The detectives involved see a private notification.
 
 During the final exchange window, a player can submit one target, change it or cancel. Choosing a different target moves the request to the end of the queue. When the window closes, the game processes the remaining requests in order. The host then confirms ownership and records each gift at handover.
 
@@ -31,7 +31,7 @@ During the final exchange window, a player can submit one target, change it or c
 | Screen | What it shows |
 | --- | --- |
 | My board · `/?view=player` | Your turn reminder, roll button, gift and private cards |
-| Live board · `/?view=board` | Shared die, movement, clue and gift ownership |
+| Live board · `/?view=board` | Shared die, movement, clue and gift ownership. Signed-in players can roll on their turn and use a ready Steal. |
 | Projector · `/?view=watch` | The shared game through a host-approved viewer invitation |
 | Host desk · `/?view=host` | Turn controls, Pass/Fail confirmation, invitations and the final gift pickup checklist |
 

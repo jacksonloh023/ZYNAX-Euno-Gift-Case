@@ -60,8 +60,8 @@ function responseData() {
     if (mock.role !== 'host') {
       for (const player of game.players) {
         delete player.allocation;
+        delete player.contributed;
         if (mock.role !== 'player' || player.id !== mock.playerId) {
-          delete player.contributed;
           player.cardCount = player.cards.length;
           delete player.cards;
         }

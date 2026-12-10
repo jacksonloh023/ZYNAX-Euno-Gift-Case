@@ -88,7 +88,7 @@ test('glitches keep gifts pending and cap hands at two cards', () => {
 
 test('a valid Steal immediately swaps current gifts and preserves independent turns; invalid attempts cost nothing', () => {
   let s = gifted(); const original = structuredClone(s);
-  assert.throws(() => applyCommand(s, { type: 'steal', targetId: 'p2' }, player('p1')), /own contributed/);
+  assert.throws(() => applyCommand(s, { type: 'steal', targetId: 'p1' }, player('p1')), /another detective/);
   assert.deepEqual(s, original);
   s = applyCommand(s, { type: 'steal', targetId: 'p3' }, player('p1'), 2000);
   assert.deepEqual(s.players.map(p => p.gift), [4, 3, 2, 1]); assert.deepEqual(s.lockedGifts, []);
@@ -223,21 +223,30 @@ test('automatic processing resumes an older partially resolved queue without spe
   assert.deepEqual(s.resolutions.map(r=>r.status),['blocked','swapped','swapped']); assert.equal(s.players[0].gift,6);
   assert.equal(hasPendingFinalRequests(s),false);
 });
-test('final no-own-contributed validation cancels without spending a Steal card', () => {
-  let s = final(); s = applyCommand(s, { type: 'request', targetId: 'p2' }, player('p1'), 2100);
-  s = run(run(s, 'closeFinal'), 'resolveNext');
-  assert.equal(s.resolutions[0].status, 'cancelled'); assert.match(s.resolutions[0].message, /own contributed/);
-  assert.deepEqual(s.players[0].cards, ['steal']);
+test('two detectives may exchange back to the gifts they brought, on the board or in the final window', () => {
+  const game = started(2);
+  for (const detective of game.players) detective.gift = detective.allocation;
+  game.players[0].cards = ['steal'];
+  const board = applyCommand(game, { type: 'steal', targetId: 'p2' }, player('p1'), 2100);
+  const window = run(run(game, 'recovery'), 'openFinal');
+  const queued = applyCommand(window, { type: 'request', targetId: 'p2' }, player('p1'), 2100);
+  const closed = run(queued, 'closeFinal', {}, 2200);
+  assert.equal(closed.resolutions[0].status, 'swapped');
+  for (const result of [board, closed]) {
+    assert.deepEqual(result.players.map(p => p.gift), [1, 2]);
+    assert.deepEqual(result.players[0].cards, []);
+    assert.ok(result.players.every(p => p.swapNotices?.[0].received === p.contributed));
+  }
 });
-test('an invalid request leaves Firewall ready for the next detective, including when the host closes at expiry', () => {
+test('Firewall can block a bid for the gift a detective brought, then the remaining bids settle at expiry', () => {
   let s = run(run(queueFixture(), 'recovery'), 'openFinal');
   for (const id of ['p5', 'p3', 'p2']) {
     s = applyCommand(s, { type: 'request', targetId: 'p1' }, player(id), 2100);
   }
   const expired = run(s, 'closeFinal', {}, s.deadline!);
   assert.equal(expired.phase, 'resolving');
-  assert.deepEqual(expired.resolutions.map(row => row.status), ['cancelled', 'blocked', 'swapped']);
-  assert.deepEqual(expired.players[4].cards, ['steal']);
+  assert.deepEqual(expired.resolutions.map(row => row.status), ['blocked', 'swapped', 'swapped']);
+  assert.deepEqual(expired.players[4].cards, []);
   assert.deepEqual(run(s, 'resolveNext', {}, s.deadline!), expired);
 });
 test('pause/resume preserves remaining challenge and final-window time', () => {

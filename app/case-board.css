@@ -219,6 +219,53 @@
 .ledger-locked { color: var(--color-error); font-weight: 600; }
 .ledger-held { color: var(--color-felt); font-weight: 600; }
 .case-board-view .board-your-turn { gap: 1rem; margin-bottom: 1rem; border-radius: 3px; }
+.board-exchange {
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--color-brass);
+  border-inline-start: 5px solid var(--color-brass);
+  border-radius: 4px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+.board-exchange-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem 1.5rem;
+  padding: .85rem clamp(.85rem, 2vw, 1.5rem);
+}
+.board-exchange-title { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+.board-exchange-title > div { display: grid; min-width: 0; gap: .15rem; }
+.board-exchange-title .icon { flex: none; }
+.board-exchange-title strong { font: 600 1.4rem/1.08 var(--font-display); }
+.board-exchange-title span { overflow-wrap: anywhere; }
+.board-exchange-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.board-exchange-actions .request-summary { max-width: 31rem; }
+.board-exchange-picker:not([hidden]) {
+  display: grid;
+  gap: .8rem;
+  padding: 1.05rem clamp(.85rem, 2vw, 1.5rem);
+  border-top: 1px dashed var(--color-rule);
+}
+.board-exchange-picker h2 { font: 600 clamp(1.55rem, 3vw, 2rem)/1.1 var(--font-display); }
+.board-exchange-picker p { max-width: 70ch; }
+.board-exchange-picker .target-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  min-width: 0;
+  max-height: min(38dvh, 22rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.board-exchange-picker .target-row { min-width: 0; padding: .6rem .75rem; min-height: 44px; }
+.board-exchange-picker .target-row strong { min-width: 0; overflow-wrap: anywhere; }
+.board-exchange-picker .target-row :is(input, span) { flex: none; }
+.board-exchange-picker .button { justify-self: start; }
+.board-exchange :focus-visible { outline-color: var(--color-felt); }
+@media (max-width: 520px) {
+  .board-exchange-actions, .board-exchange-actions .button, .board-exchange-picker .button { width: 100%; }
+}
 .case-board-view .phase-display {
   padding: clamp(1rem, 3vw, 3rem);
   background: var(--color-felt);

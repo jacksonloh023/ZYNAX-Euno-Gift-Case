@@ -43,5 +43,9 @@ test('a viewer projection hides allocations, contributions, cards, answers, and 
  assert.equal(view.players[0].gift,2);assert.deepEqual(view.requests,{});
  assert.ok(view.players.every((p:any)=>p.allocation===undefined&&p.contributed===undefined&&p.cards===undefined));
  assert.ok(view.challengeBank.every((c:any)=>c.answer===undefined));
- assert.equal(publicView(s,'p1').players[0].contributed,1);
+ for (const participant of s.players) {
+   const privateView = publicView(s, participant.id);
+   assert.ok(privateView.players.every((p: Record<string, unknown>) => !Object.hasOwn(p, 'contributed')));
+ }
+ assert.deepEqual(publicView(s, undefined, true).players.map((p: {contributed:number}) => p.contributed), [1, 2]);
 });

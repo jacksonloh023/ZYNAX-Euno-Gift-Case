@@ -13,7 +13,7 @@ import {BoardEuno} from "@/components/board-euno";
 import {rollVisual} from "@/lib/roll-view";
 import {readyCardCount,type Card,type RollEvent,type SwapNotice} from "@/lib/game";
 import {startRevisionSync,type RevisionStatus} from "@/lib/revision-client";
-type P={id:string;name:string;contributed?:number;gift:number|null;cards?:Card[];pendingCards?:Card[];swapNotices?:SwapNotice[];position:number};
+type P={id:string;name:string;gift:number|null;cards?:Card[];pendingCards?:Card[];swapNotices?:SwapNotice[];position:number};
 type C={id:string;prompt:string;answer?:string;duration:number};
 type G={pickups?:Record<string,number>;rollEvent?:RollEvent|null;pauseRemaining?:number|null;title:string;id:string;players:P[];phase:string;round:number;maxRounds:number;currentIndex:number;turnStatus:string;deadline:number|null;paused:boolean;lastRoll:number|null;challenge:C|null;challengeBank?:C[];requests:Record<string,string>;requestOrder?:string[];resolutions:{playerId:string;message:string}[];log:{at:number;message:string}[];lastOutcome:{kind:string;message:string;at?:number;revealedGift?:number}|null;settings:{turnSeconds:number;challengeSeconds:number;finalSeconds:number}};
 type Data={game:G|null;eventExists?:boolean;viewers?:ViewerInvitation[];viewerId?:string;viewerName?:string;role:string;playerId?:string;revision:number;canUndo?:boolean;serverNow?:number;playerCodes?:{id:string;name:string;code:string}[];hostAccessCode?:string;error?:string};
@@ -47,6 +47,7 @@ function download(name:string,rows:unknown[][]){const csv=rows.map(r=>r.map(v=>`
 export default function GameApp(){
  const [viewerCode,setViewerCode]=useState("");const viewerLinkAttempt=useRef("");
  const cardRetry=useRef<CardAttempt|null>(null);
+ const boardPickerHeading=useRef<HTMLHeadingElement>(null),boardStealButton=useRef<HTMLButtonElement>(null),boardContent=useRef<HTMLDivElement>(null);
  const [restartOpen,setRestartOpen]=useState(false),[restartWord,setRestartWord]=useState('');
  const [liveStatus,setLiveStatus]=useState<RevisionStatus|'idle'>('idle'),[setupCode,setSetupCode]=useState('');
  const clockBase=useRef({serverNow:Date.now(),localMono:0,roundTrip:Infinity}),authEpoch=useRef(0),posting=useRef(false);
@@ -61,12 +62,13 @@ export default function GameApp(){
   setNow(estimated);
  },[]);
  const dataRef=useRef<Data|null>(null),fullRead=useRef<FullRead|null>(null);
- const [tab,setTab]=useState("live"),[verdict,setVerdict]=useState<"pass"|"fail"|null>(null),[target,setTarget]=useState(""),[showTargets,setShowTargets]=useState(false),[playerTab,setPlayerTab]=useState("case");
+ const [tab,setTab]=useState("live"),[verdict,setVerdict]=useState<"pass"|"fail"|null>(null),[target,setTarget]=useState(""),[targetScreen,setTargetScreen]=useState<"board"|"player"|null>(null),[playerTab,setPlayerTab]=useState("case");
  const [code,setCode]=useState(""),[key,setKey]=useState(""),[newKey,setNewKey]=useState(""),[copied,setCopied]=useState(false),[roster,setRoster]=useState(""),[title,setTitle]=useState("The Christmas Gift Case");
  const [settings,setSettings]=useState({maxRounds:5,turnSeconds:18,challengeSeconds:8,finalSeconds:120}),[edit,setEdit]=useState<C>({id:"",prompt:"",answer:"",duration:8});
  const g=d?.game??null,active=g?.players[g.currentIndex],me=g?.players.find(p=>p.id===d?.playerId),host=d?.role==="host";
  const seconds=g?.deadline?Math.ceil((g.deadline-now)/1000):0;
- const canSteal=!!g&&!!me&&!g.paused&&me.gift!==null&&readyCardCount(me,"steal")>0&&
+ const exchangeTargets=useMemo(()=>g&&me?g.players.filter(p=>p.id!==me.id&&p.gift!==null):[],[g,me]);
+ const canSteal=d?.role==="player"&&!!g&&!!me&&!g.paused&&me.gift!==null&&exchangeTargets.length>0&&readyCardCount(me,"steal")>0&&
   (g.phase==="board"||g.phase==="final-window"&&seconds>0);
  const cardScope=g&&d?.role==="player"?JSON.stringify([d.playerId,g.id,g.log[0]?.at,g.round,g.phase]):null;
  const challenge=g?.phase==="board"&&["challenge","awaiting-verdict"].includes(g.turnStatus),waiting=challenge&&(g?.turnStatus==="awaiting-verdict"||!g?.paused&&seconds<=0);
@@ -82,14 +84,14 @@ export default function GameApp(){
  const swapFeed=useMemo(()=>privateSwapFeed(g,{role:d?.role??"public",playerId:d?.playerId,view}),[g,d?.role,d?.playerId,view]);
  const watchMode=view==='watch'||d?.role==='viewer';
  const canRollHere=!watchMode&&d?.role==='player'&&d.playerId===active?.id&&g?.phase==='board'&&g.turnStatus==='awaiting-roll'&&active?.gift===null&&!g.paused;
- const go=useCallback((v:View)=>{setView(v);setError("");setRestartOpen(false);setRestartWord("");const u=new URL(location.href);if(u.searchParams.get("view")==="rules"&&v!=="rules")u.hash="";u.searchParams.set("view",v);history.pushState({},"",u);window.scrollTo({top:0});},[]);
+ const go=useCallback((v:View)=>{setTargetScreen(null);setView(v);setError("");setRestartOpen(false);setRestartWord("");const u=new URL(location.href);if(u.searchParams.get("view")==="rules"&&v!=="rules")u.hash="";u.searchParams.set("view",v);history.pushState({},"",u);window.scrollTo({top:0});},[]);
  const clearAccessCodes=useCallback((clearGenerated=true)=>{
   setKey('');setCode('');setViewerCode('');setSetupCode('');viewerLinkAttempt.current='';setCopied(false);
   if(clearGenerated)setNewKey('');
  },[]);
  const clearPrivateDrafts=useCallback(()=>{
   cardRetry.current=null;
-  setRoster('');setTarget('');setShowTargets(false);setEdit({id:'',prompt:'',answer:'',duration:8});setVerdict(null);
+  setRoster('');setTarget('');setTargetScreen(null);setEdit({id:'',prompt:'',answer:'',duration:8});setVerdict(null);
   setRestartOpen(false);setRestartWord('');setTab('live');setPlayerTab('case');
  },[]);
  const acceptData=useCallback((value:Data)=>{
@@ -130,7 +132,7 @@ export default function GameApp(){
  const refresh=useCallback(async()=>{try{await refreshStrict();}catch{/* The read reports current errors; event handlers do not reject. */}},[refreshStrict]);
  useEffect(()=>{
   clockBase.current.localMono=performance.now();
-  const read=()=>{const v=new URLSearchParams(location.search).get('view');setView(['host','board','watch','player','rules'].includes(v||'')?v as View:'home');};
+  const read=()=>{setTargetScreen(null);const v=new URLSearchParams(location.search).get('view');setView(['host','board','watch','player','rules'].includes(v||'')?v as View:'home');};
   read();void refresh();window.addEventListener('popstate',read);
   const focus=()=>{if(document.visibilityState==='visible')void refresh();};
   document.addEventListener('visibilitychange',focus);window.addEventListener('online',focus);
@@ -171,7 +173,12 @@ export default function GameApp(){
   return()=>{active=false;sync.stop();abortFullRead(authenticatedIdentity);};
  },[authenticatedIdentity,refreshStrict,abortFullRead,clearAccessCodes,clearPrivateDrafts,acceptClock]);
  useEffect(()=>{if(!g?.deadline||g.paused)return;const remaining=g.deadline-(clockBase.current.serverNow+performance.now()-clockBase.current.localMono);const t=setTimeout(()=>void refresh(),Math.max(0,remaining)+100+Math.random()*150);return()=>clearTimeout(t);},[g?.deadline,g?.paused,refresh]);
- useEffect(()=>{cardRetry.current=null;setTarget('');setShowTargets(false);if(g?.phase==='lobby')setPlayerTab('case');},[cardScope,g?.phase]);
+ useEffect(()=>{cardRetry.current=null;setTarget('');setTargetScreen(null);if(g?.phase==='lobby')setPlayerTab('case');},[cardScope,g?.phase]);
+ useEffect(()=>{
+  if(targetScreen!=="board"||view!=="board")return;
+  if(canSteal){boardPickerHeading.current?.focus();}
+  else {setTargetScreen(null);boardContent.current?.focus({preventScroll:true});}
+ },[targetScreen,view,canSteal]);
  useEffect(()=>{setVerdict(null);},[g?.currentIndex,g?.challenge?.id,g?.round]);
  useEffect(()=>{if(g&&host)setSettings({maxRounds:g.maxRounds,...g.settings});},[g?.id,host]);
  async function post(body:Record<string,unknown>,settled?:()=>void){
@@ -317,7 +324,7 @@ export default function GameApp(){
   const phaseNotes:Record<string,[string,string]>={
    lobby:['Gather your detectives.','The game begins when the host opens the first round.'],
    recovery:['Every gift, accounted for.','Recovery has opened all remaining gifts. Your cards stay with you.'],
-   'final-window':['Plan your final exchange.','Submit one request from your private board before the window closes.'],
+   'final-window':['Plan your final exchange.','Players with a ready Steal can queue one private request before the window closes.'],
    resolving:['Final requests are closed.','Requests are processed in the order received. The host confirms ownership for pickup.'],
    finished:['Your final gift is ready.','Find your name in the ledger and collect the gift beside it.']
   };
@@ -336,7 +343,7 @@ export default function GameApp(){
   </div>;
  }
  function Verdict(){return <section className="verdict-layout"><div className="verdict-reference"><h2>{g?.challenge?.prompt}</h2><Badge tone="rust">Reference answer / Host only</Badge><h3>{g?.challenge?.answer}</h3><p>Use your judgment. Accept a clear spoken response that satisfies this clue.</p><div className="euno-guidance"><Euno size={160}/><p>Check the response.<br/>Choose Pass or Fail.<br/>Confirm once to publish.</p></div></div><section className="verdict-panel"><h2>Your verdict</h2><p>{active?.name} / {number(active?.gift)}</p><Badge>{verdict?`${verdict==="pass"?"Pass":"Fail"} selected`:"No result selected"}</Badge><p>Selecting a result does not publish it. Confirm your choice below.</p><div className="verdict-options" role="group" aria-label="Challenge result">{(["pass","fail"] as const).map(v=><Button key={v} aria-pressed={verdict===v} variant={verdict===v?"default":"secondary"} disabled={busy} onClick={()=>setVerdict(v)}>{v==="pass"?"Pass":"Fail"}{verdict===v?" selected":""}</Button>)}</div><hr/><p>{verdict==="pass"?"On confirmation: reveal the assigned gift.":verdict==="fail"?"On confirmation: keep the gift pending.":"Choose a result to enable confirmation."}</p><Button disabled={!verdict||busy||g?.paused} onClick={async()=>{if(await cmd("verdict",{result:verdict}))setVerdict(null);}}>{busy?"Confirming…":verdict?`Confirm ${verdict} result`:"Confirm result"}</Button><div className="button-row"><Button variant="secondary" disabled={busy} onClick={()=>void cmd(g?.paused?"resume":"pause")}>{g?.paused?"Resume answering":"Pause answering"}</Button><Button variant="secondary" disabled={busy||!d?.canUndo} onClick={()=>void post({type:"undo",expectedRevision:d?.revision})}>Undo last action</Button></div><small>Timer expiry never selects Fail. The challenge stays pending until you confirm a verdict.</small></section></section>;}
- function Host(){if(!g)return d?.eventExists?Login({asHost:true}):Setup();if(!host)return Login({asHost:true});return <div className="host-content"><div className="page-title"><div><h1>Run the investigation.</h1><p>{g.title}</p></div><div className="host-title-actions"><Badge tone="green">{phases[g.phase]}{g.paused?" / Paused":""}</Badge><Button variant="destructive" disabled={busy} onClick={()=>{setRestartWord("");setRestartOpen(true);}}>Restart game</Button></div></div>{restartOpen&&<form className="restart-confirmation" aria-labelledby="restart-title" onKeyDown={e=>{if(e.key==="Escape"&&!busy){setRestartOpen(false);setRestartWord("");}}} onSubmit={async e=>{e.preventDefault();if(restartWord.trim()!=="RESTART")return;if(await cmd("restart",{confirmation:"RESTART"})){setRestartOpen(false);setRestartWord("");setTab("live");setTarget("");setShowTargets(false);setVerdict(null);}}}><h2 id="restart-title">Restart this game?</h2><p>Return all {g.players.length} detectives to the lobby. This clears gifts, cards, turns, timers, requests, pickup marks, and Undo history. Participants, invitation codes, settings, and the challenge bank are kept.</p><Field label="Type RESTART to confirm" hint="This cannot be undone. Export the ownership list first if you need a record."><input autoFocus autoComplete="off" spellCheck={false} value={restartWord} disabled={busy} onChange={e=>setRestartWord(e.target.value)}/></Field><div className="button-row"><Button variant="secondary" disabled={busy} onClick={()=>{setRestartOpen(false);setRestartWord("");}}>Cancel</Button><Button type="submit" variant="destructive" disabled={busy||restartWord.trim()!=="RESTART"}>{busy?"Restarting…":"Restart and return to lobby"}</Button></div></form>}{newKey&&<div className="host-key"><div><strong>Save your host access code</strong><p>This private code reopens the host desk on another device.</p><code>{newKey}</code></div><Button variant="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(newKey);setCopied(true);}catch{setError("Select and copy the host code manually.");}}}>{copied?"Copied":"Copy host code"}</Button><Button variant="ghost" onClick={()=>setNewKey("")}>I’ve saved it</Button></div>}<nav className="host-tabs" aria-label="Host sections">{[["live","Live game"],["pickup","Gift pickup"],["participants","Participants"],["challenges","Challenge bank"],["settings","Game settings"],["viewers","View-only access"]].map(([k,s])=><button key={k} type="button" aria-current={tab===k?"page":undefined} onClick={()=>{setTab(k);if(k==="participants")setRoster(g.players.map(p=>p.name).join("\n"));}}>{s}</button>)}</nav>
+ function Host(){if(!g)return d?.eventExists?Login({asHost:true}):Setup();if(!host)return Login({asHost:true});return <div className="host-content"><div className="page-title"><div><h1>Run the investigation.</h1><p>{g.title}</p></div><div className="host-title-actions"><Badge tone="green">{phases[g.phase]}{g.paused?" / Paused":""}</Badge><Button variant="destructive" disabled={busy} onClick={()=>{setRestartWord("");setRestartOpen(true);}}>Restart game</Button></div></div>{restartOpen&&<form className="restart-confirmation" aria-labelledby="restart-title" onKeyDown={e=>{if(e.key==="Escape"&&!busy){setRestartOpen(false);setRestartWord("");}}} onSubmit={async e=>{e.preventDefault();if(restartWord.trim()!=="RESTART")return;if(await cmd("restart",{confirmation:"RESTART"})){setRestartOpen(false);setRestartWord("");setTab("live");setTarget("");setTargetScreen(null);setVerdict(null);}}}><h2 id="restart-title">Restart this game?</h2><p>Return all {g.players.length} detectives to the lobby. This clears gifts, cards, turns, timers, requests, pickup marks, and Undo history. Participants, invitation codes, settings, and the challenge bank are kept.</p><Field label="Type RESTART to confirm" hint="This cannot be undone. Export the ownership list first if you need a record."><input autoFocus autoComplete="off" spellCheck={false} value={restartWord} disabled={busy} onChange={e=>setRestartWord(e.target.value)}/></Field><div className="button-row"><Button variant="secondary" disabled={busy} onClick={()=>{setRestartOpen(false);setRestartWord("");}}>Cancel</Button><Button type="submit" variant="destructive" disabled={busy||restartWord.trim()!=="RESTART"}>{busy?"Restarting…":"Restart and return to lobby"}</Button></div></form>}{newKey&&<div className="host-key"><div><strong>Save your host access code</strong><p>This private code reopens the host desk on another device.</p><code>{newKey}</code></div><Button variant="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(newKey);setCopied(true);}catch{setError("Select and copy the host code manually.");}}}>{copied?"Copied":"Copy host code"}</Button><Button variant="ghost" onClick={()=>setNewKey("")}>I’ve saved it</Button></div>}<nav className="host-tabs" aria-label="Host sections">{[["live","Live game"],["pickup","Gift pickup"],["participants","Participants"],["challenges","Challenge bank"],["settings","Game settings"],["viewers","View-only access"]].map(([k,s])=><button key={k} type="button" aria-current={tab===k?"page":undefined} onClick={()=>{setTab(k);if(k==="participants")setRoster(g.players.map(p=>p.name).join("\n"));}}>{s}</button>)}</nav>
  {tab==="live"&&<>{challenge?Verdict():<div className={g.phase==="board"?"host-live-top case-board-view host-live-board":"host-live-top"}>
   {g.phase==="board"&&renderBoardTrack(g.turnStatus==="awaiting-roll"?<Button variant="secondary" disabled={busy||g.paused} onClick={()=>void cmd("roll")}>Host roll override</Button>:undefined)}
   <section className="active-turn"><div className="section-title"><h2>{g.phase==="lobby"?"Ready to open the case?":active?.name}</h2><Badge>{number(active?.gift)}</Badge></div><p>{g.phase==="lobby"?`${g.players.length} detectives registered. Check the roster before starting.`:`Turn ${g.currentIndex+1} of ${g.players.length} / ${g.turnStatus.replaceAll("-"," ")}`}</p><div className="facts"><Stat value={g.phase==="lobby"?"Ready":g.paused?"Paused":clock(seconds)} label="Turn timer"/><Stat value={`${g.round} / ${g.maxRounds}`} label="Current round"/></div><div className="button-row">{g.phase==="lobby"?<Btn type="start">Start the investigation</Btn>:<><Btn type={g.paused?"resume":"pause"} disabled={g.phase==="finished"}>{g.paused?"Resume game":"Pause game"}</Btn><Btn type="next" secondary disabled={g.paused||g.phase!=="board"||isRolling}>End turn</Btn></>}<Button variant="secondary" disabled={busy||!d?.canUndo} onClick={()=>void post({type:"undo",expectedRevision:d?.revision})}>Undo last action</Button></div></section><section className="event-controls"><h2>Event controls</h2><div className="button-row"><Btn type="recovery" secondary disabled={g.phase!=="board"||g.paused||isRolling}>Start recovery</Btn></div><p className="helper">Recovery reveals all pending gifts and readies the remaining cards for the final window.</p><div className="button-row"><Btn type="openFinal" secondary disabled={g.phase!=="recovery"||g.paused}>Open final request window</Btn><Btn type="closeFinal" secondary disabled={g.phase!=="final-window"||g.paused}>Close submissions</Btn><Btn type="finish" secondary disabled={g.phase!=="resolving"||g.paused}>Confirm final ownership</Btn></div></section></div>}
@@ -350,36 +357,73 @@ export default function GameApp(){
  {tab==="viewers"&&<ViewerAccess viewers={d?.viewers||[]} busy={busy} onManage={async change=>!!await post({type:"viewerAccess",...change,expectedRevision:d?.revision})}/>}
  <footer className="host-footer"><span>Progress saved after each accepted action</span><Button variant="secondary" onClick={()=>download("euno-gift-ownership.csv",[["Detective","Gift","Final"],...g.players.map(p=>[p.name,p.gift,g.phase==="finished"?"Yes":"No"])])}>Export ownership list</Button><Button variant="ghost" onClick={async()=>{if(await post({type:"logout"}))go("home");}}>Sign out of host desk</Button></footer></div>;}
 
+ function closeTargets(){
+  setTargetScreen(null);
+  if(view==="board")requestAnimationFrame(()=>{(boardStealButton.current??boardContent.current)?.focus({preventScroll:true});});
+ }
  function Targets(){
   if(!g||!me)return null;
-  const final=g.phase==="final-window";
-  const options=g.players.filter(p=>p.id!==me.id&&p.gift!==null);
-  const unavailable=(p:P)=>!final&&p.gift===me.contributed;
-  const selected=options.find(p=>p.id===target);
+  const final=g.phase==="final-window",onBoard=targetScreen==="board";
+  const selected=exchangeTargets.some(p=>p.id===target);
   return <>
-    <h2>Choose your exchange target.</h2>
+    <h2 ref={onBoard?boardPickerHeading:undefined} tabIndex={onBoard?-1:undefined} id="exchange-target-title">Choose your exchange target.</h2>
     <p>Your gift is {number(me.gift)}. {final?"Your request joins the final queue.":"Confirm to use one ready Steal."} Each request uses the chosen detective’s gift when it is processed.</p>
     <fieldset className="target-list"><legend className="visually-hidden">Exchange target</legend>
-      {options.map(p=><label key={p.id} className={`target-row ${target===p.id?"selected":""} ${unavailable(p)?"unavailable":""}`}>
-        <input type="radio" name="target" value={p.id} checked={target===p.id} disabled={unavailable(p)}
+      {exchangeTargets.map(p=><label key={p.id} className={`target-row ${target===p.id?"selected":""}`}>
+        <input type="radio" name="target" value={p.id} checked={target===p.id}
           onChange={()=>{if(p.id!==target)cardRetry.current=null;setTarget(p.id);}}/>
-        <strong>{p.name}</strong><span className="num">{number(p.gift)}</span>{unavailable(p)&&<small>Your contributed gift</small>}
+        <strong>{p.name}</strong><span className="num">{number(p.gift)}</span>
       </label>)}
     </fieldset>
-    {!options.length&&<p>No other gifts have been revealed yet.</p>}
+    {!exchangeTargets.length&&<p>No other gifts have been revealed yet.</p>}
     <small>A ready Firewall blocks one incoming Steal automatically.</small>
-    <Button disabled={busy||!canSteal||!selected||unavailable(selected)} onClick={async()=>{
-      if(await cmd(final?"request":"steal",{targetId:target}))setShowTargets(false);
+    <Button disabled={busy||!canSteal||!selected} onClick={async()=>{
+      if(await cmd(final?"request":"steal",{targetId:target}))closeTargets();
     }}>{final?"Submit final request":"Confirm exchange attempt"}</Button>
-    <Button variant="ghost" onClick={()=>setShowTargets(false)}>Back to my case</Button>
+    <Button variant="ghost" onClick={closeTargets}>{onBoard?"Back to live board":"Back to my case"}</Button>
   </>;
+ }
+ function StealActions(onBoard=false){
+  if(!g||!me)return null;
+  const final=g.phase==="final-window",request=final?g.requests[me.id]:undefined;
+  const expanded=onBoard&&targetScreen==="board";
+  return <>
+    {request&&<div className="request-summary">
+      <strong>Target: {g.players.find(p=>p.id===request)?.name}</strong>
+      <p>You can change or cancel your request before submissions close. Changing target moves you to the back of the queue.</p>
+      <Button variant="secondary" disabled={busy||g.paused||seconds<=0} onClick={async()=>{
+        if(await cmd("request",{targetId:null}))closeTargets();
+      }}>Cancel request</Button>
+    </div>}
+    <Button ref={onBoard?boardStealButton:undefined} disabled={busy||!canSteal}
+      aria-controls={onBoard?"board-exchange-picker":undefined} aria-expanded={onBoard?expanded:undefined}
+      onClick={()=>{
+        if(expanded){closeTargets();return;}
+        setTarget(request??"");setTargetScreen(onBoard?"board":"player");
+      }}>{final?request?"Change final request":"Submit final Steal request":"Use Steal card"}</Button>
+  </>;
+ }
+ function BoardExchange(){
+  if(view!=="board"||!canSteal||!me)return null;
+  const expanded=targetScreen==="board";
+  return <section className="board-exchange" aria-label="Your private Steal controls" onKeyDown={event=>{
+    if(expanded&&event.key==="Escape"){event.preventDefault();closeTargets();}
+  }}>
+    <div className="board-exchange-bar">
+      <div className="board-exchange-title"><Icon name="steal"/><div><strong>Your Steal card</strong><span>{me.name} · Gift {number(me.gift)}</span></div></div>
+      <div className="board-exchange-actions">{StealActions(true)}</div>
+    </div>
+    <div id="board-exchange-picker" className="board-exchange-picker" hidden={!expanded}>
+      {expanded&&Targets()}
+    </div>
+  </section>;
  }
  function Player(){if(!g&&d?.eventExists)return Login({});if(!g)return <section className="paper login-sheet"><Euno/><h1>Your case is being prepared.</h1><p>The host needs to register the event before you can join.</p></section>;if(d?.role!=="player"||!me)return Login({});const turn=g.phase==="board"&&active?.id===me.id,request=g.requests[me.id];
  const reminder=upcomingTurnReminder(g,me.id);
  return <section className="player-sheet"><div className="private-identity"><strong>{me.name}</strong><small>Only you and the host</small></div>
- <nav className="player-nav" aria-label="Player navigation"><button type="button" aria-current={playerTab==="case"?"page":undefined} onClick={()=>{setPlayerTab("case");setShowTargets(false);}}>My case</button><button type="button" aria-current={playerTab==="holders"?"page":undefined} onClick={()=>setPlayerTab("holders")}>Gift holders</button><button type="button" onClick={()=>go("rules")}>Rules</button></nav>
+ <nav className="player-nav" aria-label="Player navigation"><button type="button" aria-current={playerTab==="case"?"page":undefined} onClick={()=>{setPlayerTab("case");setTargetScreen(null);}}>My case</button><button type="button" aria-current={playerTab==="holders"?"page":undefined} onClick={()=>setPlayerTab("holders")}>Gift holders</button><button type="button" onClick={()=>go("rules")}>Rules</button></nav>
  <div role="status" aria-atomic="true" className={reminder?"turn-reminder":"visually-hidden"}>{reminder}</div>
- {playerTab==="holders"?Owners({}):showTargets?Targets():<>{g.phase==="finished"?<><Badge tone="green">Ownership confirmed</Badge><h1>Your final gift.</h1></>:g.phase==="final-window"?<><div className="section-title"><strong className="player-clock num">{clock(seconds)}</strong><span>Final requests</span></div><h1>{request?"Your move is queued.":"One last exchange?"}</h1></>:<>{!reminder&&<Badge tone={turn?"green":"gold"}>{g.paused?"Game paused":turn?"It’s your turn":g.phase==="lobby"?"Waiting for the host":"Await your name"}</Badge>}<h1>{me.gift===null?"Follow your next lead.":"Your gift evidence."}</h1></>}
+ {playerTab==="holders"?Owners({}):targetScreen==="player"?Targets():<>{g.phase==="finished"?<><Badge tone="green">Ownership confirmed</Badge><h1>Your final gift.</h1></>:g.phase==="final-window"?<><div className="section-title"><strong className="player-clock num">{clock(seconds)}</strong><span>Final requests</span></div><h1>{request?"Your move is queued.":"One last exchange?"}</h1></>:<>{!reminder&&<Badge tone={turn?"green":"gold"}>{g.paused?"Game paused":turn?"It’s your turn":g.phase==="lobby"?"Waiting for the host":"Await your name"}</Badge>}<h1>{me.gift===null?"Follow your next lead.":"Your gift evidence."}</h1></>}
  {me.gift!==null?<div className="personal-gift">{turn&&shownRoll!==null?gameDie:<Icon name="gift-gold"/>}<div><span>Your current gift</span><strong className="num">{number(me.gift)}</strong><Badge tone="green">{g.phase==="finished"?"Final":"Available"}</Badge>{turn&&shownRoll!==null&&<small>{rollLabel}</small>}</div></div>:<div className="roll-stage">{turn?gameDie:<Dice value={null}/>}<strong className="num player-clock">{turn&&!challenge?clock(seconds):"Gift pending"}</strong></div>}
  {challenge&&turn?<div className="private-challenge"><h2>{g.challenge?.prompt}</h2><Badge>{waiting?"Host verdict pending":"Answer aloud"}</Badge><p>The host selects Pass or Fail and confirms. Timer expiry never decides your result.</p></div>:me.gift===null?<><Button disabled={busy||!turn||g.turnStatus!=="awaiting-roll"||g.paused} onClick={()=>void cmd("roll")}>{busy||turn&&isRolling?"Rolling…":turn?"Roll the dice":"Roll available on your turn"}</Button><p>Only detectives without gifts roll. Follow your landing-space instruction.</p></>:<p>{g.phase==="finished"?"Collect this gift from the helpers.":"You have a gift, so you skip dice rolls. You can use a ready Steal even during another detective’s turn."}</p>}
  {g.phase!=="finished"&&<>
@@ -389,14 +433,7 @@ export default function GameApp(){
        <p>{card.kind==="steal"?"Swap gifts with another detective.":"Automatically block one valid incoming Steal."}</p>
        <small>{[card.ready&&`${card.ready} ready now`,card.waiting&&`${card.waiting} ready next round`].filter(Boolean).join(" · ")}</small>
      </div></div>):<p className="empty-inline">No cards yet. A mystery lead can add a card to your private hand.</p>}
-   {request&&g.phase==="final-window"&&<div className="request-summary">
-     <strong>Target: {g.players.find(p=>p.id===request)?.name}</strong>
-     <p>You can change or cancel your request before submissions close. Changing target moves you to the back of the queue.</p>
-     <Button variant="secondary" disabled={busy||g.paused||seconds<=0} onClick={()=>void cmd("request",{targetId:null})}>Cancel request</Button>
-   </div>}
-   <Button disabled={busy||!canSteal||!g.players.some(p=>p.id!==me.id&&p.gift!==null)} onClick={()=>{setTarget(request||"");setShowTargets(true);}}>
-     {g.phase==="final-window"?request?"Change final request":"Submit final Steal request":"Use Steal card"}
-   </Button>
+   {StealActions()}
    <small>{g.phase==="resolving"?"Submissions are closed. The host confirms final ownership for pickup.":g.phase==="final-window"?"Final requests resolve in the order received when submissions close.":"Cards drawn this round become ready next round. A ready Steal can be played whenever both detectives hold a gift."}</small>
  </>}{g.lastOutcome&&<p className="player-outcome" aria-live="polite">{g.lastOutcome.message}</p>}</>}
  <Button variant="ghost" onClick={async()=>{if(await post({type:"logout"}))go("home");}}>Leave this private screen</Button></section>;}
@@ -405,5 +442,5 @@ export default function GameApp(){
   const returnLabel={player:"Back to My board",host:"Back to host desk",watch:"Back to live board",home:"Back to briefing"}[returnView];
   return <PlayGuide returnLabel={returnLabel} onReturn={()=>go(returnView)} maxRounds={g?.maxRounds} finalSeconds={g?.settings.finalSeconds}/>;
  }
- return <main className={`app-shell view-${view} ${view==="host"?"light-shell":""}`}><div className="shell">{header}<LiveGameNotice notice={notice} swaps={swapFeed} projector={d?.role==="viewer"||view==="watch"}/>{error&&<div className="error-message" role="alert"><span>{error}</span><Button variant="ghost" onClick={()=>{setError("");const attempt=cardRetry.current;if(attempt&&attempt.scope===cardScope)void sendCard(attempt);else void refresh();}}>{cardRetry.current&&cardRetry.current.scope===cardScope?"Retry card action":"Retry"}</Button></div>}{loading&&view!=="home"?<section className="loading-case" aria-live="polite"><Euno size={180}/><p>Opening the case…</p></section>:view==="home"?Home():view==="host"?Host():(view==="board"||view==="watch")?Board():view==="player"?Player():Rules()}<noscript>Enable JavaScript for the live game controls. The case briefing and rules remain available in the source package.</noscript></div></main>;
+ return <main className={`app-shell view-${view} ${view==="host"?"light-shell":""}`}><div className="shell">{header}<LiveGameNotice notice={notice} swaps={swapFeed} projector={d?.role==="viewer"||view==="watch"}/>{error&&<div className="error-message" role="alert"><span>{error}</span><Button variant="ghost" onClick={()=>{setError("");const attempt=cardRetry.current;if(attempt&&attempt.scope===cardScope)void sendCard(attempt);else void refresh();}}>{cardRetry.current&&cardRetry.current.scope===cardScope?"Retry card action":"Retry"}</Button></div>}{loading&&view!=="home"?<section className="loading-case" aria-live="polite"><Euno size={180}/><p>Opening the case…</p></section>:view==="home"?Home():view==="host"?Host():(view==="board"||view==="watch")?<>{BoardExchange()}<div ref={boardContent} tabIndex={-1} className="board-content">{Board()}</div></>:view==="player"?Player():Rules()}<noscript>Enable JavaScript for the live game controls. The case briefing and rules remain available in the source package.</noscript></div></main>;
 }
