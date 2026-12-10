@@ -1,6 +1,6 @@
 export type GameNoticeContent = {
   id: string;
-  kind: "turn" | "rolling" | "result" | "verdict";
+  kind: "turn" | "rolling" | "result" | "verdict" | "swap";
   actor: string;
   title: string;
   detail?: string;

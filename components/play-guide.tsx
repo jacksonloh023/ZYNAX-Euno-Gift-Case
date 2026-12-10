@@ -19,7 +19,7 @@ const screens = [
 const spaces = [
   {kind: "vault", icon: "gift", name: "Evidence vault", action: "Read your gift number.", detail: "Landing here reveals your assigned gift. Your name and number appear together on the live board."},
   {kind: "clue", icon: "clue", name: "Clue challenge", action: "Answer aloud.", detail: "Give the host your answer before time runs out. A confirmed Pass reveals your gift. A Fail leaves it sealed until a later turn or recovery."},
-  {kind: "lead", icon: "lead", name: "Mystery lead", action: "Check your secret cards.", detail: "Draw a Steal or Firewall if you have a free slot. You can hold two cards. Only you and the host can see your hand."},
+  {kind: "lead", icon: "lead", name: "Mystery lead", action: "Check your secret cards.", detail: "Draw a Steal or Firewall if you have a free slot. You can hold two cards. A new card becomes ready next round, or in the final exchange if the board ends first."},
 ] as const;
 
 export function PlayGuide({returnLabel = "Back to briefing", onReturn, maxRounds, finalSeconds}: GuideProps) {
@@ -58,9 +58,9 @@ export function PlayGuide({returnLabel = "Back to briefing", onReturn, maxRounds
         <h2 id="guide-flow-title">What happens in a game?</h2>
         <ol className="guide-timeline">
           <li><h3>Join the case</h3><p>Select <strong>Join as player</strong> and enter the private code from your host. Your phone opens My board. The host starts everyone in playing order.</p></li>
-          <li><h3>Take your turn</h3><p>Look for <strong>You’re up next</strong> on My board. If you still need a gift, tap <strong>Roll the dice</strong>. Everyone moves the same marker, starting from the previous landing space. Gift holders keep their turn for card actions.</p></li>
+          <li><h3>Take your turn</h3><p>Look for <strong>You’re up next</strong> on My board. If you still need a gift, tap <strong>Roll the dice</strong>. Everyone moves the same marker from the previous landing space. Once you have a gift, you can play a ready Steal even during another player’s turn.</p></li>
           <li><h3>Reveal the remaining gifts</h3><p>One round gives everyone a turn. {roundLimit} The host can start recovery earlier. Recovery opens every gift still sealed.</p></li>
-          <li><h3>Request a final swap</h3><p>When the host opens the final window ({windowLength}), you can use a Steal to submit one target. You can change or cancel it before submissions close. The host resolves requests in playing order.</p><a className="guide-lesson-link" href="#final-swap">Watch the final swap</a></li>
+          <li><h3>Request a final swap</h3><p>During the final window ({windowLength}), use a ready Steal to submit one target. When submissions close, the game processes requests automatically in the order received. Each exchange uses the gifts those two players hold at that moment.</p><a className="guide-lesson-link" href="#final-swap">Watch the final swap</a></li>
           <li><h3>Pick up your gift</h3><p>Wait for the host to confirm final ownership. Open <strong>My board</strong> and show your final gift number to the helper. The host marks it collected.</p><a className="guide-lesson-link" href="#gift-pickup">Watch gift pickup</a></li>
         </ol>
       </section>
@@ -78,13 +78,13 @@ export function PlayGuide({returnLabel = "Back to briefing", onReturn, maxRounds
       <section className="guide-heist" aria-labelledby="guide-card-title">
         <div className="guide-heist-intro">
           <h2 id="guide-card-title">Playing your cards</h2>
-          <p>Heist starts the round after the host announces it. Open <strong>My board</strong> to see what’s in your hand.</p>
+          <p>Open <strong>My board</strong> to see which cards are ready. A card drawn in round 1 becomes ready in round 2. While the game is running, you can play a ready Steal yourself as soon as you and your target have eligible gifts.</p>
         </div>
         <dl className="guide-cards">
-          <div><dt><img src="/assets/steal.svg" alt="" width="26" height="26"/>Steal</dt><dd>On your turn, choose <strong>Use Steal card</strong>, select a detective with an unlocked gift and confirm. You get one attempt per turn. A successful swap locks both gifts for the rest of the round.<br/><a className="guide-lesson-link" href="#card-steal">Watch a Steal</a></dd></div>
-          <div><dt><img src="/assets/firewall.svg" alt="" width="26" height="26"/>Firewall</dt><dd>Automatically blocks one valid incoming Steal. Both cards are spent, and the gifts stay unlocked.<br/><a className="guide-lesson-link" href="#card-firewall">Watch a Firewall block</a></dd></div>
+          <div><dt><img src="/assets/steal.svg" alt="" width="26" height="26"/>Steal</dt><dd>Choose <strong>Use Steal card</strong>, select a gift holder, then confirm. A successful request exchanges your current gifts and sends both players a notification. Another player can target the same detective for their new gift.<br/><a className="guide-lesson-link" href="#card-steal">Watch a Steal</a></dd></div>
+          <div><dt><img src="/assets/firewall.svg" alt="" width="26" height="26"/>Firewall</dt><dd>One ready Firewall automatically blocks the first valid incoming Steal and spends both cards. If you have no Firewall left, the next valid Steal succeeds. Requests are processed in the order the game receives them.<br/><a className="guide-lesson-link" href="#card-firewall">Watch a Firewall block</a></dd></div>
         </dl>
-        <details className="guide-exchange-detail"><summary>What makes a final request valid?</summary><p>When the host resolves your request, both gifts must be unlocked and neither player can receive the gift they contributed. If the request is invalid at that point, you keep your card and your attempt ends. Unused cards expire when the host confirms ownership.</p></details>
+        <details className="guide-exchange-detail"><summary>How does the final queue work?</summary><p>You can cancel before the window closes. Choosing a new target puts your revised request at the back of the line. When the game processes it, you and your target must each hold a gift, and neither of you can receive your own contribution. If an earlier swap makes your request invalid, you keep your card and your attempt ends. A ready Firewall still protects its owner. Unused cards expire when the host confirms final ownership.</p></details>
       </section>
 
       <footer className="guide-return">

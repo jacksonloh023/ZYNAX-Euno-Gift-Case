@@ -20,7 +20,7 @@
   background: var(--color-paper-2);
 }
 .game-notice:is([data-kind="turn"], [data-kind="verdict"]) { --notice-mark: var(--color-felt); }
-.game-notice[data-kind="result"] { --notice-mark: var(--color-wax); }
+.game-notice:is([data-kind="result"], [data-kind="swap"]) { --notice-mark: var(--color-wax); }
 .game-notice-message {
   display: flex;
   align-items: center;

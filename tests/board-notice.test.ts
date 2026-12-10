@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // @ts-ignore Node's test runner loads the TypeScript source.
 import {applyCommand, createGame, ROLL_DURATION_MS} from "../lib/game.ts";
 // @ts-ignore Node's test runner loads the TypeScript source.
-import {boardNotice, noticeDuration, upcomingTurnReminder} from "../lib/board-notice.ts";
+import {boardNotice, noticeDuration, privateSwapFeed, upcomingTurnReminder} from "../lib/board-notice.ts";
 
 const host = {role: "host" as const};
 const player = {role: "player" as const, playerId: "p1"};
@@ -87,4 +87,37 @@ test("a pause preserves roll identity and a confirmed host verdict gets its own 
     assert.equal(notice?.title, result === "pass" ? "Host confirmed Pass" : "Host confirmed Fail");
     assert.ok(!JSON.stringify(notice).includes(clue.challenge!.answer));
   }
+});
+
+test("blocked and successful exchanges reach the two participants in order, including off-turn", () => {
+  const game = begin();
+  const event = {id: "first", by: "Mei", incoming: true, given: 7, received: 7, at: 500, status: "blocked" as const};
+  game.players[1].swapNotices = [event, {...event, id: "second", by: "Sam", received: 12, status: "swapped", at: 501}];
+  game.players[0].swapNotices = [{...event, by: "Jo", incoming: false, given: 2, received: 2}];
+  const recipient = {...pocket, playerId: game.players[1].id};
+  for (const view of ["player", "board"]) {
+    const feed = privateSwapFeed(game, {...recipient, view})!;
+    assert.deepEqual(feed.notices.map(item => item.id), ["first", "second"]);
+    assert.match(feed.notices[0].title, /Your Firewall blocked/);
+    assert.match(feed.notices[0].detail!, /kept gift #07/);
+    assert.equal(feed.notices[1].actor, "Sam");
+    assert.match(feed.notices[1].detail!, /gave #07 and received #12/);
+  }
+  const sender = privateSwapFeed(game, pocket)!;
+  assert.notEqual(sender.scope, privateSwapFeed(game, recipient)?.scope);
+  assert.equal(sender.notices.length, 1);
+  assert.match(sender.notices[0].title, /Your Steal was blocked/);
+  for (const who of [desk, projector, {...recipient, view: "watch"}, {...recipient, view: "home"},
+    {...pocket, playerId: "missing"}, {view: "board", role: "public"}]) assert.equal(privateSwapFeed(game, who), null);
+  assert.deepEqual(privateSwapFeed({...game, phase: "finished"}, recipient)?.notices, privateSwapFeed(game, recipient)?.notices);
+});
+
+test("an exchange after landing cannot change the announced gift or extend the reveal", () => {
+  const rolling = applyCommand(begin(), {type: "roll"}, player, origin, () => .9);
+  const landed = applyCommand(rolling, {type: "tick"}, host, landedAt);
+  landed.lastOutcome = {...landed.lastOutcome!, at: landedAt, revealedGift: 2};
+  landed.players[0].gift = 7;
+  landed.log.push({at: landedAt + 4000, message: "Two detectives swapped gifts."});
+  assert.match(boardNotice(landed, projector, "Evidence vault", landedAt + 4001)!.detail!, /Gift #02 revealed/);
+  assert.equal(boardNotice(landed, projector, "Evidence vault", landedAt + noticeDuration), null);
 });

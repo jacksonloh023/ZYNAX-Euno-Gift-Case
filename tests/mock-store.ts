@@ -20,6 +20,14 @@ export async function loadGame(): Promise<StoredGame | null> {
   return structuredClone(current);
 }
 
+export async function updateCardGame(change: (stored: StoredGame) => StoredGame): Promise<StoredGame | null> {
+  if (!current) return null;
+  const snapshot = structuredClone(current);
+  const next = change(snapshot);
+  if (next === snapshot) return snapshot;
+  return commitGame(snapshot, next);
+}
+
 export async function commitGame(previous: StoredGame, next: StoredGame): Promise<StoredGame | null> {
   counts.commitAttempts++;
   if (conflictOnceWith) {

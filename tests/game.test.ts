@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-ignore Native Node strip-types resolves the TypeScript source directly.
-import { createGame, applyCommand, publicView, SPACE_TYPES, ROLL_DURATION_MS } from '../lib/game.ts';
+import { createGame, applyCommand, publicView, readyCardCount, hasPendingFinalRequests, SPACE_TYPES, ROLL_DURATION_MS } from '../lib/game.ts';
 import type { State } from '../lib/game.ts';
 const host = { role: 'host' as const };
 const player = (playerId: string) => ({ role: 'player' as const, playerId });
@@ -86,34 +86,40 @@ test('glitches keep gifts pending and cap hands at two cards', () => {
   assert.equal(s.players[0].gift, null); assert.equal(s.players[0].cards.length, 2); assert.equal(s.turnStatus, 'ready');
 });
 
-test('invalid steals consume nothing; swaps lock both gifts until next round', () => {
+test('a valid Steal immediately swaps current gifts and preserves independent turns; invalid attempts cost nothing', () => {
   let s = gifted(); const original = structuredClone(s);
   assert.throws(() => applyCommand(s, { type: 'steal', targetId: 'p2' }, player('p1')), /own contributed/);
   assert.deepEqual(s, original);
   s = applyCommand(s, { type: 'steal', targetId: 'p3' }, player('p1'), 2000);
-  assert.deepEqual(s.players.map(p => p.gift), [4, 3, 2, 1]); assert.deepEqual(s.lockedGifts, [4, 2]);
-  assert.equal(s.players[0].cards.length, 0); assert.equal(s.players[0].stealUsed, true);
-  s = run(s, 'next');
-  assert.throws(() => applyCommand(s, { type: 'steal', targetId: 'p1' }, player('p2')), /locked/);
-  s.players[3].gift = null;
-  s = run(run(run(s, 'next'), 'next'), 'next');
-  assert.equal(s.round, 2); assert.deepEqual(s.lockedGifts, []);
-  assert.equal(s.players[0].stealUsed, false); assert.equal(s.turnStatus, 'card-action');
+  assert.deepEqual(s.players.map(p => p.gift), [4, 3, 2, 1]); assert.deepEqual(s.lockedGifts, []);
+  assert.equal(s.players[0].cards.length, 0);
+  s = applyCommand(s, {type:'steal',targetId:'p1'}, player('p2'), 2020);
+  assert.deepEqual(s.players.map(p => p.gift), [3,4,2,1]);
+  assert.equal(s.currentIndex, 0); assert.equal(s.turnStatus, 'card-action');
 });
 test('Firewall consumes one of each card, blocks swapping, and creates no locks', () => {
   let s = gifted(); s.players[2].cards = ['firewall', 'firewall']; s.players[0].cards = ['steal', 'steal'];
   s = applyCommand(s, { type: 'steal', targetId: 'p3' }, player('p1'), 2000);
   assert.deepEqual(s.players.map(p => p.gift), [2, 3, 4, 1]);
   assert.deepEqual(s.players[0].cards, ['steal']); assert.deepEqual(s.players[2].cards, ['firewall']); assert.deepEqual(s.lockedGifts, []);
-  assert.throws(() => applyCommand(s, { type: 'steal', targetId: 'p3' }, player('p1')), /already been used/);
+  s = applyCommand(s, {type:'steal',targetId:'p3'}, player('p1'), 2010);
+  assert.deepEqual(s.players[2].cards, []); assert.deepEqual(s.players[0].cards, []);
+  assert.throws(() => applyCommand(s, {type:'steal',targetId:'p3'}, player('p1')), /active Steal/);
 });
-test('announced heist becomes active next round, with fixed original turn order', () => {
-  let s = gifted(); s.heistFromRound = null; s.players[3].gift = null;
-  s = run(s, 'announceHeist'); assert.equal(s.heistFromRound, 2);
-  assert.throws(() => applyCommand(s, { type: 'steal', targetId: 'p3' }, player('p1')), /not active/);
+test('newly drawn cards mature automatically in the next round, and a legacy held card remains ready', () => {
+  let s = started(); s.boardPosition = 2;
+  s = completedRoll(s, player('p1'), 2000, () => 0);
+  assert.deepEqual(s.players[0].cards, ['steal']); assert.deepEqual(s.players[0].pendingCards, ['steal']);
+  for (const [i, p] of s.players.entries()) p.gift = i === 3 ? null : [2,3,4][i];
+  assert.throws(() => applyCommand(s, {type:'steal',targetId:'p3'}, player('p1')), /active Steal/);
+  s.players[2].cards = ['firewall','firewall']; s.players[2].pendingCards = ['firewall'];
+  assert.equal(readyCardCount(s.players[2],'firewall'),1);
+  assert.equal(publicView(s,'p2').players[2].pendingCards, undefined);
   for (let i = 0; i < 4; i++) s = run(s, 'next');
-  assert.equal(s.round, 2); assert.equal(s.currentIndex, 0);
-  s = applyCommand(s, { type: 'steal', targetId: 'p3' }, player('p1')); assert.equal(s.players[0].gift, 4);
+  assert.equal(s.round, 2); assert.equal(s.heistFromRound, null);
+  assert.equal(readyCardCount(s.players[0],'steal'),1); assert.equal(readyCardCount(s.players[2],'firewall'),2);
+  s = applyCommand(s, {type:'steal',targetId:'p3'}, player('p1'));
+  assert.deepEqual(s.players[2].cards,['firewall']); assert.equal(s.players[0].gift,2);
 });
 test('round limit reveals all pending gifts without new cards or rolls', () => {
   let s = started(53); s.maxRounds = 1; const beforeCards = s.players.map(p => [...p.cards]);
@@ -139,26 +145,100 @@ test('final requests can replace/cancel privately, then freeze at the exact dead
   assert.throws(() => applyCommand(s, { type: 'request', targetId: null }, player('p1'), 122000), /unavailable|closed/);
   s = run(s, 'tick', {}, 122000); assert.equal(s.phase, 'resolving');
   assert.throws(() => applyCommand(s, { type: 'request', targetId: 'p4' }, player('p1'), 122001), /unavailable/);
-  assert.throws(() => run(s, 'finish'), /every submitted request/);
+  assert.equal(s.resolutions.length,1);
+  assert.equal(run(s, 'finish').phase,'finished');
 });
-test('final queue follows roster order, rechecks changed ownership and cancels without consumption', () => {
-  let s = final();
-  s = applyCommand(s, { type: 'request', targetId: 'p1' }, player('p3'), 2100);
-  s = applyCommand(s, { type: 'request', targetId: 'p4' }, player('p2'), 2200);
-  s = applyCommand(s, { type: 'request', targetId: 'p3' }, player('p1'), 2300);
-  s = run(s, 'closeFinal', {}, 2400);
-  s = run(s, 'resolveNext'); assert.equal(s.resolutions[0].playerId, 'p1'); assert.equal(s.resolutions[0].status, 'swapped');
-  s = run(s, 'resolveNext'); assert.equal(s.resolutions[1].playerId, 'p2'); assert.equal(s.resolutions[1].status, 'swapped');
-  s = run(s, 'resolveNext'); assert.equal(s.resolutions[2].playerId, 'p3'); assert.equal(s.resolutions[2].status, 'cancelled');
-  assert.deepEqual(s.players[2].cards, ['steal']); assert.equal(new Set(s.players.map(p => p.gift)).size, 4);
-  for (const p of s.players) assert.notEqual(p.gift, p.contributed);
-  s = run(s, 'finish'); assert.equal(s.phase, 'finished'); assert.ok(s.players.every(p => p.cards.length === 0));
+function queueFixture() {
+  const s = started(6);
+  for (const [index,p] of s.players.entries()) {
+    p.allocation = [5,3,4,6,2,1][index]; p.gift = p.allocation;
+    p.cards = p.id === 'p1' ? ['firewall'] : ['steal'];
+  }
+  return s;
+}
+test('final window processes receipt order in one transition; one Firewall absorbs only the first valid attempt', () => {
+  let s = run(run(queueFixture(), 'recovery'), 'openFinal');
+  for (const id of ['p3','p2','p4']) s = applyCommand(s, {type:'request',targetId:'p1'}, player(id), 2100);
+  assert.deepEqual(publicView(s,undefined,true).requestOrder,['p3','p2','p4']);
+  assert.deepEqual(publicView(s,'p2').requestOrder,['p2']); assert.deepEqual(publicView(s).requestOrder,[]);
+  s = run(s, 'closeFinal', {}, 2600);
+  assert.deepEqual(s.resolutions.map(row=>[row.playerId,row.status]),[['p3','blocked'],['p2','swapped'],['p4','swapped']]);
+  assert.deepEqual(s.players.map(p=>p.gift),[6,5,4,3,2,1]); assert.deepEqual(s.lockedGifts,[]);
+  assert.deepEqual(s.players.slice(0,4).map(p=>p.cards),[[],[],[],[]]);
+  const inbox = publicView(s,'p1').players[0].swapNotices;
+  assert.deepEqual(inbox.map((n: {status:string;given:number;received:number;incoming:boolean})=>[n.status,n.given,n.received,n.incoming]),
+    [['blocked',5,5,true],['swapped',5,3,true],['swapped',3,6,true]]);
+  assert.notEqual(inbox[0].id,inbox[1].id);
+  assert.equal(publicView(s,'p2').players[1].swapNotices[0].incoming,false);
+  assert.equal(publicView(s,'p2').players[0].swapNotices,undefined);
+  assert.ok(publicView(s).players.every((p: Record<string,unknown>)=>!Object.hasOwn(p,'swapNotices')));
+  assert.equal(run(s,'resolveNext'),s);
+  assert.equal(run(s,'finish').phase,'finished');
+});
+test('a changed final target goes to the tail, identical retries retain their place, and withdrawal releases the place', () => {
+  let s = run(run(queueFixture(),'recovery'),'openFinal');
+  const request = (id:string, targetId:string|null) => {s = applyCommand(s,{type:'request',targetId},player(id),2500);};
+  request('p3','p1'); request('p2','p1'); request('p3','p1');
+  assert.deepEqual(s.requestOrder,['p3','p2']);
+  request('p3','p4'); assert.deepEqual(s.requestOrder,['p2','p3']);
+  request('p2',null); request('p2','p1'); assert.deepEqual(s.requestOrder,['p3','p2']);
+});
+test('off-turn board Steals proceed during another roll without replacing its result or clock', () => {
+  let s = queueFixture(); s.currentIndex=5; s.players[5].gift=null; s.turnStatus='awaiting-roll';
+  s = applyCommand(s,{type:'roll'},player('p6'),2500,()=>0.2);
+  const original = structuredClone(s);
+  for (const id of ['p3','p2','p4']) s=applyCommand(s,{type:'steal',targetId:'p1'},player(id),2600);
+  assert.equal(s.currentIndex,5); assert.equal(s.turnStatus,'rolling');
+  assert.deepEqual(s.rollEvent,original.rollEvent); assert.deepEqual(s.lastOutcome,original.lastOutcome);
+  assert.equal(s.deadline,original.deadline); assert.equal(s.players[0].gift,6);
+});
+test('the announced landing gift survives a later off-turn exchange', () => {
+  let s = queueFixture();
+  s.players[0].gift = null;
+  s.players[0].cards = [];
+  s.turnStatus = 'awaiting-roll';
+  s = completedRoll(s, player('p1'), 2000, () => 0.2);
+  assert.equal(s.lastOutcome?.revealedGift, 5);
+  s = applyCommand(s, { type: 'steal', targetId: 'p1' }, player('p3'), 5350);
+  assert.equal(s.players[0].gift, 4);
+  assert.equal(s.lastOutcome?.revealedGift, 5);
+});
+test('final window promotes last-round draws; a pending Firewall cannot block during that board round', () => {
+  let s=queueFixture(); s.players[0].pendingCards=['firewall'];
+  s=applyCommand(s,{type:'steal',targetId:'p1'},player('p3'),2100);
+  assert.equal(s.players[0].gift,4); assert.deepEqual(s.players[0].cards,['firewall']);
+  s.players[1].pendingCards=['steal'];
+  s=run(run(s,'recovery'),'openFinal');
+  s=applyCommand(s,{type:'request',targetId:'p1'},player('p2'),2500);
+  s=run(s,'tick',{},s.deadline!);
+  assert.equal(s.resolutions[0].status,'blocked'); assert.deepEqual(s.players[0].cards,[]);
+});
+test('automatic processing resumes an older partially resolved queue without spending cards twice', () => {
+  let s = queueFixture(); s.phase='resolving'; s.deadline=null; s.turnStatus='ready';
+  s.requests={p3:'p1',p2:'p1',p4:'p1'}; s.players[2].cards=[]; s.players[0].cards=[];
+  s.resolutions=[{playerId:'p3',targetId:'p1',status:'blocked',message:'Already blocked'}];
+  s.lockedGifts=[5];
+  assert.equal(hasPendingFinalRequests(s),true); assert.deepEqual(publicView(s).lockedGifts,[]);
+  s=run(s,'tick');
+  assert.deepEqual(s.resolutions.map(r=>r.status),['blocked','swapped','swapped']); assert.equal(s.players[0].gift,6);
+  assert.equal(hasPendingFinalRequests(s),false);
 });
 test('final no-own-contributed validation cancels without spending a Steal card', () => {
   let s = final(); s = applyCommand(s, { type: 'request', targetId: 'p2' }, player('p1'), 2100);
   s = run(run(s, 'closeFinal'), 'resolveNext');
   assert.equal(s.resolutions[0].status, 'cancelled'); assert.match(s.resolutions[0].message, /own contributed/);
   assert.deepEqual(s.players[0].cards, ['steal']);
+});
+test('an invalid request leaves Firewall ready for the next detective, including when the host closes at expiry', () => {
+  let s = run(run(queueFixture(), 'recovery'), 'openFinal');
+  for (const id of ['p5', 'p3', 'p2']) {
+    s = applyCommand(s, { type: 'request', targetId: 'p1' }, player(id), 2100);
+  }
+  const expired = run(s, 'closeFinal', {}, s.deadline!);
+  assert.equal(expired.phase, 'resolving');
+  assert.deepEqual(expired.resolutions.map(row => row.status), ['cancelled', 'blocked', 'swapped']);
+  assert.deepEqual(expired.players[4].cards, ['steal']);
+  assert.deepEqual(run(s, 'resolveNext', {}, s.deadline!), expired);
 });
 test('pause/resume preserves remaining challenge and final-window time', () => {
   let s = completedRoll(started(), player('p1'), 2000, () => 0); const expiry = s.deadline!;

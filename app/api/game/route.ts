@@ -1,5 +1,5 @@
-import { applyCommand, createGame, publicView, type State } from "@/lib/game";
-import { commitGame, initializeGame, loadGame, type PrivateAuth, type Session, type StoredGame } from "@/lib/store";
+import { applyCommand, createGame, hasPendingFinalRequests, publicView, type State } from "@/lib/game";
+import { commitGame, initializeGame, loadGame, updateCardGame, type PrivateAuth, type Session, type StoredGame } from "@/lib/store";
 
 import { resolveIdentity as identity, updateViewerAccess } from "@/lib/access";
 import { admitSession, SessionCapacityError } from "@/lib/session-policy";
@@ -120,8 +120,10 @@ async function advanceTimers(stored: StoredGame): Promise<StoredGame> {
   let current = stored;
   for (let attempt = 0; attempt < 5; attempt++) {
     const now = Date.now();
-    if (current.state.deadline === null || current.state.deadline === undefined || current.state.deadline > now) return current;
-    if (current.state.phase !== "final-window" && !['challenge', 'rolling'].includes(current.state.turnStatus)) return current;
+    const s = current.state;
+    const expired = s.deadline != null && s.deadline <= now &&
+      (s.phase === 'final-window' || ['challenge', 'rolling'].includes(s.turnStatus));
+    if (s.paused || (!expired && !(s.phase === 'resolving' && hasPendingFinalRequests(s)))) return current;
     const next = applyCommand(current.state, { type: "tick" }, { role: "host" }, now);
     const saved = await commitGame(current, { ...current, state: next });
     if (saved) return saved;
@@ -130,6 +132,51 @@ async function advanceTimers(stored: StoredGame): Promise<StoredGame> {
     current = latest;
   }
   return current;
+}
+
+async function submitCard(body: Record<string, unknown>, sessionHash: string | null) {
+  if (!sessionHash) throw new RequestError('Sign in with your player code.', 401);
+  const command = body.command as Record<string, unknown> | undefined;
+  const intent = body.cardIntent as Record<string, unknown> | null;
+  const expected = body.expectedRevision;
+  if (body.type !== 'command' || !command || !['steal', 'request'].includes(String(command.type)) ||
+      !intent || typeof intent.id !== 'string' || !/^[a-f\d-]{36}$/i.test(intent.id) ||
+      typeof intent.gameId !== 'string' || !Number.isSafeInteger(intent.startedAt) ||
+      !Number.isSafeInteger(intent.round) || !['board', 'final-window'].includes(String(intent.phase)) ||
+      typeof expected !== 'number' || !Number.isSafeInteger(expected) || expected < 1 ||
+      !(typeof command.targetId === 'string' || (command.type === 'request' && command.targetId === null))) {
+    throw new RequestError('Open your board and choose a card action again.');
+  }
+  const id = intent.id, action = String(command.type), target = command.targetId as string | null;
+  let conflict: string | undefined;
+  const saved = await updateCardGame(current => {
+    const now = Date.now(), who = identity(current, sessionHash, now);
+    if (who.role !== 'player' || !who.playerId) throw new RequestError('Only a signed-in player can send this card request.', who.role === 'public' ? 401 : 403);
+    const s = current.state, last = current.auth.cardReceipts?.[who.playerId];
+    if (last?.id === id && last.action === action && last.target === target) return current;
+    if (s.phase === 'final-window' && !s.paused && s.deadline !== null && s.deadline <= now) {
+      conflict = 'The final window has closed. Your board shows the exchange results.';
+      return {...current, state: applyCommand(s, {type: 'tick'}, {role: 'host'}, now)};
+    }
+    // Other detectives' requests may have changed the gifts. This intent targets a
+    // person, so use their current holding while protecting restarts, undo and edits.
+    if (last?.id === id || expected > current.revision || expected < (current.auth.cardBarrier ?? 0) ||
+        expected < (last?.revision ?? 0) || intent.gameId !== s.id || intent.startedAt !== s.log[0]?.at ||
+        intent.round !== s.round || intent.phase !== s.phase) {
+      conflict = 'Your card screen has changed. Check your current gift and cards before trying again.';
+      return current;
+    }
+    let next: State;
+    try { next = applyCommand(s, {type: action, targetId: target}, {role: 'player', playerId: who.playerId}, now); }
+    catch (e) { throw new RequestError(e instanceof Error ? e.message : 'This card is unavailable.'); }
+    const receipt = {id, action, target, revision: current.revision + 1};
+    return {...current, state: next,
+      auth: {...current.auth, cardReceipts: {...current.auth.cardReceipts, [who.playerId]: receipt}},
+      history: next === s ? current.history : [...current.history, s].slice(-30)};
+  });
+  if (!saved) throw new RequestError('There is no event to play.', 409);
+  const view = projection(saved, sessionHash);
+  return conflict ? json({...view, error: conflict}, 409) : json(view);
 }
 
 function failure(error: unknown): Response {
@@ -156,6 +203,7 @@ export async function POST(request: Request): Promise<Response> {
     if (origin && origin !== `${protocol}://${requestHost}`) throw new RequestError("Cross-origin game updates are not allowed.", 403);
     const body = await readBody(request);
     const sessionHash = await requestSessionHash(request);
+    if (body.cardIntent !== undefined) return await submitCard(body, sessionHash);
     if (body.type === "setup") {
       const setupKey = process.env.SETUP_KEY;
       if (!setupKey || typeof body.setupCode !== 'string' || !equalSecret(await hash(body.setupCode.trim()), await hash(setupKey))) {
@@ -247,7 +295,22 @@ export async function POST(request: Request): Promise<Response> {
         if (nextState === stored.state) return json(projection(stored, sessionHash));
         history = ['setRoster', 'restart'].includes(command.type) ? [] : [...stored.history, stored.state].slice(-30);
       }
-      const saved = await commitGame(stored, { ...stored, state: nextState, history, auth: syncPlayerCredentials(stored.auth, nextState, stored.state, reissue) });
+      const auth = syncPlayerCredentials(stored.auth, nextState, stored.state, reissue);
+      if (body.type === 'undo' || reissue || (body.command as {type?: string} | undefined)?.type === 'restart') {
+        auth.cardBarrier = stored.revision + 1;
+        delete auth.cardReceipts;
+      } else if (body.type === 'command') {
+        // An older open tab can still submit cards with an exact revision.
+        // A delayed intent from that detective must also respect this newer choice.
+        const command = body.command as {type: string; playerId?: string; targetId?: string | null};
+        if (command.type === 'steal' || command.type === 'request') {
+          const playerId = who.playerId ?? (command.type === 'steal' ? stored.state.players[stored.state.currentIndex]?.id : command.playerId);
+          if (playerId) auth.cardReceipts = {...auth.cardReceipts, [playerId]: {
+            id: crypto.randomUUID(), action: command.type, target: command.targetId ?? null, revision: stored.revision + 1
+          }};
+        }
+      }
+      const saved = await commitGame(stored, { ...stored, state: nextState, history, auth });
       if (saved) return json(projection(saved, sessionHash));
       // Reload and recheck expectedRevision. An action is never silently
       // replayed against a different board, turn, roster, or deadline.

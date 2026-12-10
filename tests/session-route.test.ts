@@ -52,6 +52,97 @@ function login(cookieToken?: string) {
   return post({ type: 'viewerJoin', code: 'VIEW-DUMMY' }, cookieToken);
 }
 
+function cardRoom() {
+  const stored = fixture();
+  const roster = ['Guard', 'Third', 'Second', 'Fourth', 'Other'].map((name, i) => ({name, contributed: i + 1}));
+  const s = applyCommand(createGame('fifo-game', 'TEST', roster, 4000), {type: 'start'}, {role: 'host'}, 5000, () => .22);
+  // No exchange in this chain gives anyone their own contribution.
+  [4, 5, 2, 3, 1].forEach((gift, i) => { s.players[i].gift = gift; s.players[i].allocation = gift; });
+  s.players[0].cards = ['firewall']; s.players[2].cards = ['steal', 'steal'];
+  s.players[1].cards = ['steal']; s.players[3].cards = ['steal']; s.round = 2;
+  s.deadline = null;
+  stored.state = s; stored.history = [];
+  const tokens = roster.map((_, i) => String(i + 2).repeat(64));
+  stored.auth.sessions = [stored.auth.sessions[0], ...tokens.map((token, i) => ({
+    role: 'player' as const, playerId: s.players[i].id, hash: hash(token), expiresAt: expiresAt()
+  }))];
+  return {stored, tokens};
+}
+function cardIntent(s: StoredGame, action: 'steal'|'request', targetId: string|null) {
+  return {type: 'command', command: {type: action, targetId}, expectedRevision: s.revision,
+    cardIntent: {id: crypto.randomUUID(), gameId: s.state.id, startedAt: s.state.log[0].at,
+      round: s.state.round, phase: s.state.phase}};
+}
+
+test('card submissions from the same snapshot process off-turn in receipt order, with no duplicate on retry', async () => {
+  const {stored,tokens} = cardRoom(); configureMockStore(stored);
+  const first = cardIntent(stored, 'steal', 'p1');
+  assert.equal((await post(first, tokens[2])).status, 200);
+  assert.equal((await post(first, tokens[2])).status, 200);
+  assert.equal(inspectMockStore().counts.successfulCommits, 1);
+  assert.equal((await post(cardIntent(stored, 'steal', 'p1'), tokens[1])).status, 200);
+  assert.equal((await post(cardIntent(stored, 'steal', 'p1'), tokens[3])).status, 200);
+  const result = inspectMockStore().stored!;
+  assert.equal(result.state.currentIndex, 0);
+  assert.deepEqual(result.state.players.map(p => p.gift), [3,4,2,5,1]);
+  assert.deepEqual(result.state.players[0].cards, []);
+  assert.deepEqual(result.state.players[2].cards, ['steal']);
+  assert.deepEqual(result.state.players[0].swapNotices?.map(n => [n.status,n.received]),
+    [['blocked',4],['swapped',5],['swapped',3]]);
+  assert.equal((await post(cardIntent(stored, 'steal', 'p1'), tokens[2])).status, 409);
+  assert.equal((await post({type:'undo', expectedRevision:result.revision},hostToken)).status,200);
+  assert.equal((await post(first, tokens[2])).status,409);
+  assert.equal(inspectMockStore().stored!.state.players[0].gift,5);
+});
+
+test('card intents validate player, event, and current phase and do not grant host commands', async () => {
+  const {stored,tokens} = cardRoom(); configureMockStore(stored);
+  const body = cardIntent(stored,'steal','p1');
+  for (const [overrides,token,status] of [
+    [{}, undefined, 401], [{},hostToken,403], [{command:{type:'finish'}},tokens[1],400],
+    [{cardIntent:{...body.cardIntent,startedAt:10}},tokens[1],409],
+    [{cardIntent:{...body.cardIntent,phase:'final-window'}},tokens[1],409],
+    [{cardIntent:{...body.cardIntent,round:1}},tokens[1],409],
+  ] as const) assert.equal((await post({...body,...overrides},token)).status,status);
+  assert.equal(inspectMockStore().counts.successfulCommits,0);
+});
+
+test('final requests from different players with one snapshot are accepted and automatically settled in FIFO order', async () => {
+  const {stored,tokens} = cardRoom(); stored.state.phase='final-window'; stored.state.deadline=Date.now()+120_000;
+  configureMockStore(stored);
+  for (const index of [2,1,3]) assert.equal((await post(cardIntent(stored,'request','p1'),tokens[index])).status,200);
+  const queued=inspectMockStore().stored!;
+  assert.deepEqual(queued.state.requestOrder,['p3','p2','p4']);
+  assert.equal((await post({type:'command',expectedRevision:queued.revision,command:{type:'closeFinal'}},hostToken)).status,200);
+  const s=inspectMockStore().stored!.state;
+  assert.deepEqual(s.resolutions.map(r=>[r.playerId,r.status]),[['p3','blocked'],['p2','swapped'],['p4','swapped']]);
+  assert.deepEqual(s.players.map(p=>p.gift),[3,4,2,5,1]);
+});
+
+test('an older open tab cannot have its latest card submission overwritten by a delayed request', async () => {
+  const {stored,tokens} = cardRoom();
+  stored.state.phase = 'final-window';
+  stored.state.deadline = Date.now() + 120_000;
+  configureMockStore(stored);
+  const delayed = cardIntent(stored, 'request', 'p5');
+  const prior = {type: 'command', expectedRevision: stored.revision, command: {type: 'request', targetId: 'p1'}};
+  assert.equal((await post(prior, tokens[1])).status, 200);
+  assert.equal((await post(delayed, tokens[1])).status, 409);
+  assert.deepEqual(inspectMockStore().stored!.state.requests, {p2:'p1'});
+});
+
+test('a late card submission closes the final window and returns the already queued results', async () => {
+  const {stored,tokens} = cardRoom();
+  Object.assign(stored.state, {phase:'final-window', deadline: Date.now() - 1, requests:{p2:'p1'}, requestOrder:['p2']});
+  configureMockStore(stored);
+  const response = await post(cardIntent(stored, 'request', 'p1'), tokens[3]);
+  assert.equal(response.status, 409);
+  const view = await response.json();
+  assert.equal(view.game.phase, 'resolving');
+  assert.deepEqual(view.game.resolutions.map((row: {playerId:string;status:string}) => [row.playerId,row.status]), [['p2','blocked']]);
+  assert.deepEqual(inspectMockStore().stored!.state.requests, {p2:'p1'});
+});
+
 test('route rejects a full viewer account without changing its cookie or stored game', async () => {
   const before = fixture(3);
   configureMockStore(before);

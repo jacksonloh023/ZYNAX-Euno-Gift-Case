@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { gameStore } from "@/db/schema";
 import type { State } from "@/lib/game";
-import { neon } from '@neondatabase/serverless';
+import { Client, neon } from '@neondatabase/serverless';
 import type { IdentityContext } from './access';
 
 // Tests use their own key, while production and its projector share `event`.
@@ -21,6 +21,8 @@ export type PrivateAuth = {
   playerCodes: Array<{ id: string; name: string; code: string }>;
   viewers?: Array<{ id: string; name: string; code: string; enabled: boolean }>;
   sessions: Session[];
+  cardBarrier?: number;
+  cardReceipts?: Record<string, {id: string; action: string; target: string | null; revision: number}>;
 };
 
 export type StoredGame = {
@@ -56,7 +58,11 @@ export async function loadRevisionContext(signal: AbortSignal): Promise<Revision
 
 export async function loadGame(): Promise<StoredGame | null> {
   const [row] = await getDb().select().from(gameStore).where(eq(gameStore.key, EVENT_KEY)).limit(1);
-  if (!row) return null;
+  return row ? decodeGame(row) : null;
+}
+
+type GameRow = {revision: number; state: string; auth: string; history: string};
+function decodeGame(row: GameRow): StoredGame {
   const state = JSON.parse(row.state) as State;
   state.revision = row.revision;
   return {
@@ -65,6 +71,36 @@ export async function loadGame(): Promise<StoredGame | null> {
     auth: JSON.parse(row.auth) as PrivateAuth,
     history: JSON.parse(row.history) as State[],
   };
+}
+
+/** The database queues card writers on the event row, including writers on different Vercel instances. */
+export async function updateCardGame(change: (game: StoredGame) => StoredGame): Promise<StoredGame | null> {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) throw new Error('DATABASE_URL is not configured');
+  const client = new Client({connectionString, connectionTimeoutMillis: 10000});
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    const {rows} = await client.query<GameRow>(
+      'SELECT revision, state, auth, history FROM game_store WHERE key = $1 FOR UPDATE', [EVENT_KEY]);
+    if (!rows.length) { await client.query('COMMIT'); return null; }
+    const current = decodeGame(rows[0]);
+    const next = change(current);
+    if (next !== current) {
+      next.revision = current.revision + 1;
+      next.state = {...next.state, revision: next.revision};
+      await client.query(
+        'UPDATE game_store SET revision = $2, state = $3, auth = $4, history = $5 WHERE key = $1',
+        [EVENT_KEY, next.revision, JSON.stringify(next.state), JSON.stringify(next.auth), JSON.stringify(next.history)]);
+    }
+    await client.query('COMMIT');
+    return next;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    await client.end();
+  }
 }
 
 export async function initializeGame(state: State, auth: PrivateAuth): Promise<StoredGame | null> {
