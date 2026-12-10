@@ -31,9 +31,9 @@ export function PlayGuide({returnLabel = "Back to briefing", onReturn, maxRounds
         <div className="guide-mast-copy">
           <p className="guide-case-title">The Christmas Gift Case</p>
           <h1 id="play-guide-title">How to play</h1>
-          <p className="guide-intro">Find your gift, follow the clues and choose whether to make a swap. Try a round with Euno before you join the room.</p>
+          <p className="guide-intro">Follow the clues, find your gift and decide whether to swap. Watch a recorded round on the game screens, then try each step before you join.</p>
           <nav aria-label="How to play shortcuts" className="guide-actions">
-            <a href="#practice-round" className="guide-practice-link">Try a practice round <span aria-hidden="true">↓</span></a>
+            <a href="#practice-round" className="guide-practice-link">Watch the walkthrough <span aria-hidden="true">↓</span></a>
             <a href="#game-flow" className="guide-flow-link">See the game flow</a>
           </nav>
         </div>
@@ -58,7 +58,7 @@ export function PlayGuide({returnLabel = "Back to briefing", onReturn, maxRounds
         <h2 id="guide-flow-title">What happens in a game?</h2>
         <ol className="guide-timeline">
           <li><h3>Join the case</h3><p>Select <strong>Join as player</strong> and enter the private code from your host. Your phone opens My board. The host starts everyone in playing order.</p></li>
-          <li><h3>Take your turn</h3><p>My board shows <strong>You’re up in 2 turns</strong>, then <strong>You’re up next</strong>. When called, tap <strong>Roll the dice</strong> if you still need a gift. If you already hold one, keep your turn for card actions.</p></li>
+          <li><h3>Take your turn</h3><p>Look for <strong>You’re up next</strong> on My board. If you still need a gift, tap <strong>Roll the dice</strong>. Everyone moves the same marker, starting from the previous landing space. Gift holders keep their turn for card actions.</p></li>
           <li><h3>Reveal the remaining gifts</h3><p>One round gives everyone a turn. {roundLimit} The host can start recovery earlier. Recovery opens every gift still sealed.</p></li>
           <li><h3>Request a final swap</h3><p>When the host opens the final window ({windowLength}), you can use a Steal to submit one target. You can change or cancel it before submissions close. The host resolves requests in playing order.</p></li>
           <li><h3>Pick up your gift</h3><p>Wait for the host to confirm final ownership. Open <strong>My board</strong> and show your final gift number to the helper. The host marks it collected.</p></li>

@@ -1,165 +1,127 @@
 "use client";
 
 import {useEffect, useRef, useState} from "react";
-import {BoardEuno} from "./board-euno";
-import {LiveRollDie} from "./live-roll-die";
-import {Button} from "./ui/button";
-import type {RollEvent} from "@/lib/game";
 import "./round-rehearsal.css";
 
-type Step = "ready" | "rolling" | "clue" | "host" | "result" | "next" | "other-rolling" | "complete";
-type Verdict = "pass" | "fail";
-
-// Both practice screens share these scripted throws. Their clock is local to the guide.
-const duration = 1700;
-const meiRoll: RollEvent = {id: "practice-mei", playerId: "mei", from: 0, to: 4, value: 4, startedAt: 0, revealAt: duration};
-const joRoll: RollEvent = {id: "practice-jo", playerId: "jo", from: 0, to: 2, value: 2, startedAt: 0, revealAt: duration};
-const clue = "Which tool helps a detective read a tiny fingerprint?";
-const tiles = [
-  [1, 1, "vault"], [1, 2, "clue"], [1, 3, "vault"], [1, 4, "lead"],
-  [2, 4, "clue"], [3, 4, "vault"], [4, 4, "vault"], [4, 3, "clue"],
-  [4, 2, "vault"], [4, 1, "lead"], [3, 1, "clue"], [2, 1, "vault"],
+const chapters = [
+  {
+    clip: "player-roll", title: "The first roll", screen: "My board & projector",
+    introduction: "Watch Mei roll a 4. Follow the marker from space 01 to the clue on 05.",
+    transcript: "It’s Mei Tan’s turn. She uses Roll the dice. The shared board moves four spaces clockwise from 01 to 05 and opens a clue asking which tool helps a detective read a tiny fingerprint. Mei can answer ‘a magnifying glass’ aloud.",
+    question: "You’re Mei. The clue is on screen. What do you do?",
+    answers: ["Roll again", "Answer aloud"], correct: "Answer aloud",
+    retry: "You get one roll on this turn. Give the host your answer to the clue.",
+    feedback: "The host listens to Mei’s answer and decides whether it passes.",
+    next: "Watch the host verdict",
+  },
+  {
+    clip: "host-verdict", title: "The host’s verdict", screen: "Host desk",
+    introduction: "Follow the host’s two clicks. Selecting a verdict and confirming it are separate actions.",
+    transcript: "The host reads the clue and hears Mei’s answer. The host selects Pass, then confirms it. Mei receives gift #24. If the host confirms Fail, the gift stays sealed.",
+    question: "You’re the host. You’ve selected Pass. How do you publish it?",
+    answers: ["Confirm Pass", "Wait for the timer"], correct: "Confirm Pass",
+    retry: "The timer only closes the answer window. The host still has to confirm a verdict.",
+    feedback: "The confirmed verdict is now visible to the player and projector.",
+    next: "Watch the next roll",
+  },
+  {
+    clip: "next-roll", title: "The next detective", screen: "Live board",
+    introduction: "Watch where Jo starts. Mei left the shared marker on 05.",
+    transcript: "Jo Lim takes over with the marker on space 05. Jo rolls a 2. The marker crosses 06 and stops on 07, an Evidence vault. Jo receives gift #11.",
+    question: "Jo rolls a 2 from space 05. Where does the marker land?",
+    answers: ["Space 03", "Space 07"], correct: "Space 07",
+    retry: "Count two spaces from Mei’s landing. The first step is 06.",
+    feedback: "Correct. Jo moves from 05 through 06 to 07. The next roll will start on 07.",
+    next: "Restart walkthrough",
+  },
 ] as const;
 
-function describeStep(step: Step, passed: boolean) {
-  switch (step) {
-    case "ready": return "Mei, it’s your turn.";
-    case "rolling": return "Mei is rolling.";
-    case "clue": return "Rolled 4. Clue challenge on space 05.";
-    case "host": return "Waiting for the host’s verdict.";
-    case "result": return passed ? "Pass confirmed. Mei receives gift #24." : "Fail confirmed. Mei’s gift stays sealed.";
-    case "next": return "Jo is up next.";
-    case "other-rolling": return "Jo is rolling.";
-    case "complete": return "Jo rolled 2. The vault on space 03 reveals gift #11.";
+type Chapter = (typeof chapters)[number];
+
+function RecordedStep({chapter, playOnOpen, onNext}: {chapter: Chapter; playOnOpen: boolean; onNext: () => void}) {
+  const video = useRef<HTMLVideoElement>(null);
+  const prompt = useRef<HTMLLegendElement>(null);
+  const focusPrompt = useRef(false);
+  const [practice, setPractice] = useState(false);
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const correct = answer === chapter.correct;
+
+  // The browser can finish loading the first clip before React attaches onError.
+  useEffect(() => {
+    if (video.current?.error) setUnavailable(true);
+  }, []);
+
+  useEffect(() => {
+    if (practice && focusPrompt.current) prompt.current?.focus();
+  }, [practice]);
+
+  function openPractice() {
+    video.current?.pause();
+    focusPrompt.current = true;
+    setPractice(true);
   }
+
+  return <div className="lesson-step">
+    <div className="lesson-recording">
+      <video ref={video} controls playsInline muted autoPlay={playOnOpen} preload="metadata"
+        src={`/guide-media/${chapter.clip}.mp4`}
+        poster={chapter.clip === "player-roll" ? "/guide-media/player-roll.webp" : undefined}
+        aria-label={chapter.title + " on " + chapter.screen} aria-describedby="lesson-caption"
+        onEnded={() => setPractice(true)} onError={() => setUnavailable(true)} />
+    </div>
+    <div className="lesson-notes">
+      <div className="lesson-caption" id="lesson-caption">
+        <h3>{chapter.screen}</h3>
+        <p>{chapter.introduction}</p>
+      </div>
+      <details className="lesson-transcript">
+        <summary>Read transcript</summary>
+        <p>{chapter.transcript}</p>
+      </details>
+    </div>
+    {unavailable && <p role="status" className="lesson-video-error">The video couldn’t load. You can follow the transcript and try this step.</p>}
+    <div className="lesson-activity">
+      {practice ? <>
+        <fieldset className="lesson-question">
+          <legend ref={prompt} tabIndex={-1}>{chapter.question}</legend>
+          {chapter.answers.map(option => <button type="button" key={option}
+            aria-pressed={answer === option} onClick={() => setAnswer(option)}>{option}</button>)}
+        </fieldset>
+        <div aria-live="polite" aria-atomic="true" className="lesson-feedback">
+          {answer && (correct ? chapter.feedback : chapter.retry)}
+        </div>
+        {correct && <button type="button" className="lesson-next" onClick={onNext}>{chapter.next} <span aria-hidden="true">→</span></button>}
+      </> : <button type="button" className="lesson-next" onClick={openPractice}>Try this step <span aria-hidden="true">→</span></button>}
+    </div>
+  </div>;
 }
 
 export function RoundRehearsal() {
-  const [step, setStep] = useState<Step>("ready");
-  const [verdict, setVerdict] = useState<Verdict | null>(null);
-  const [progress, setProgress] = useState(0);
-  const primaryAction = useRef<HTMLButtonElement>(null);
-  const firstVerdict = useRef<HTMLButtonElement>(null);
-  const rolling = step === "rolling" || step === "other-rolling";
+  const [{index, playOnOpen}, select] = useState({index: 0, playOnOpen: false});
+  const activeChapter = chapters[index];
+  const chapterButtons = useRef<(HTMLButtonElement | null)[]>([]);
 
-  useEffect(() => {
-    if (step === "host") firstVerdict.current?.focus({preventScroll: true});
-  }, [step]);
-
-  useEffect(() => {
-    if (step !== "rolling" && step !== "other-rolling") return;
-    const landing = step === "rolling" ? "clue" : "complete";
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setStep(landing);
-      return;
-    }
-    const start = performance.now();
-    const timer = window.setInterval(() => {
-      const elapsed = (performance.now() - start) / duration;
-      setProgress(Math.min(1, elapsed));
-      if (elapsed >= 1) setStep(landing);
-    }, 60);
-    return () => window.clearInterval(timer);
-  }, [step]);
-
-  const jo = step === "next" || step === "other-rolling" || step === "complete";
-  const event = jo ? joRoll : meiRoll;
-  const landed = step !== "ready" && step !== "next" && !rolling;
-  const position = landed ? event.to : Math.floor((rolling ? progress : 0) * event.value);
-  const confirmed = step === "result" || jo;
-  const passed = confirmed && verdict === "pass";
-  const description = describeStep(step, passed);
-  const demoStage = jo ? 3 : step === "host" || step === "result" ? 2 : step === "clue" ? 1 : 0;
-  const waitingForChoice = step === "host" && !verdict;
-  const labels: Record<Step, string> = {
-    ready: "Roll the dice", rolling: "Dice rolling…", clue: "I've answered aloud",
-    host: "Confirm demo verdict", result: "See Jo’s turn", next: "Watch Jo roll",
-    "other-rolling": "Dice rolling…", complete: "Play again",
-  };
-
-  function reset() {
-    setVerdict(null);
-    setProgress(0);
-    setStep("ready");
-    primaryAction.current?.focus({preventScroll: true});
-  }
-  function advance() {
-    switch (step) {
-      case "ready": setProgress(0); setStep("rolling"); break;
-      case "clue": setStep("host"); break;
-      case "host": if (verdict) setStep("result"); break;
-      case "result": setStep("next"); break;
-      case "next": setProgress(0); setStep("other-rolling"); break;
-      case "complete": reset(); break;
-    }
+  function nextChapter() {
+    const next = (index + 1) % chapters.length;
+    select({index: next, playOnOpen: next !== 0});
+    chapterButtons.current[next]?.focus();
   }
 
-  const die = <LiveRollDie rolling={rolling} paused={false} progress={rolling ? progress : 1}
-    event={rolling || landed ? event : null} lastRoll={landed ? event.value : null}/>;
-
-  return <section id="practice-round" className="round-rehearsal" aria-labelledby="practice-title" data-step={step}>
-    <div className="rehearsal-intro">
-      <h2 id="practice-title">Play a practice round</h2>
-      <p>Play as Mei, then watch Jo take the second turn. This two-player demo runs on your device.</p>
-    </div>
-    <ol className="rehearsal-stages" aria-label="Practice round progress">
-      {["Roll", "Answer aloud", "Host verdict", "Next detective"].map((stage, index) =>
-        <li key={stage} aria-current={demoStage === index ? "step" : undefined} data-done={index < demoStage || step === "complete"}>{stage}</li>
-      )}
+  return <section id="practice-round" className="round-rehearsal" aria-labelledby="practice-title" data-chapter={activeChapter.clip}>
+    <header className="lesson-intro">
+      <h2 id="practice-title">Watch a round. Try each step.</h2>
+      <p>Follow Mei and Jo on the game screens. Each short recording pauses for a question you can try at your own pace.</p>
+    </header>
+    <ol className="lesson-chapters" aria-label="Video chapters">
+      {chapters.map((chapter, i) => <li key={chapter.clip}>
+        <button type="button" ref={el => {chapterButtons.current[i] = el;}}
+          aria-current={i === index ? "step" : undefined} onClick={() => select({index: i, playOnOpen: false})}>
+          <span aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+          {chapter.title}
+        </button>
+      </li>)}
     </ol>
-    <div className="rehearsal-panes">
-      <article className="rehearsal-phone" aria-label="Mei’s private phone">
-        <h3><span className="rehearsal-phone-icon" aria-hidden="true"/> My board</h3>
-        <div className="rehearsal-pocket">
-          <p className="rehearsal-name">Mei <span>Your phone</span></p>
-          {step === "ready" || step === "rolling" ? <>
-            <strong className="rehearsal-headline">{rolling ? "Rolling…" : "It’s your turn"}</strong>
-            <div className="rehearsal-private-die">{die}</div>
-            <p>Your gift is sealed. On your turn, use <b>Roll the dice</b> on My board or the live board.</p>
-          </> : step === "clue" || step === "host" ? <>
-            <span className="rehearsal-tag">Clue challenge</span>
-            <strong className="rehearsal-headline">{clue}</strong>
-            <p>{step === "clue" ? "Say your answer aloud to the host." : "The host listens and confirms Pass or Fail. An expired timer still leaves the decision with the host."}</p>
-          </> : <>
-            <span className="rehearsal-tag">Your current gift</span>
-            <strong className="rehearsal-gift">{passed ? "#24" : "Pending"}</strong>
-            <p>{step === "result" ? passed ? "Look in Gift holders to see who owns each revealed gift." : "You can roll again on a later board turn if your gift is still sealed."
-              : step === "complete" ? passed ? "Both gifts are revealed. The host can now open the final exchange window after recovery." : "Jo has a gift. You still have a roll when the next board round begins."
-              : "It’s Jo’s turn. Follow the move on the shared board."}</p>
-          </>}
-        </div>
-      </article>
-      <article className="rehearsal-projector" aria-label="Shared projector preview">
-        <h3><span className="rehearsal-screen-icon" aria-hidden="true"/> Projector</h3>
-        <div className="rehearsal-track" aria-label={`Shared board. ${jo ? "Jo" : "Mei"} on space ${position + 1}.`}>
-          {tiles.map(([row, col, kind], index) => <span key={index}
-            className={`rehearsal-tile rehearsal-${kind}`} style={{gridRow: row, gridColumn: col}}
-            data-current={index === position || undefined} data-landed={index === position && landed || undefined} aria-hidden="true">
-            {String(index + 1).padStart(2, "0")}{position === index && (landed ? <b>{event.value}</b> : <i/>)}
-          </span>)}
-          <div className="rehearsal-centre">
-            <BoardEuno pose={step === "complete" || passed ? "good-job" : step === "host" || step === "clue" ? "checking-clues" : "on-the-case"}
-              size={76} rollProgress={rolling ? progress : undefined}/>
-            <span>{jo ? "Jo" : "Mei"}{landed ? ` rolled ${event.value}` : rolling ? " is rolling" : " to roll"}</span>
-          </div>
-        </div>
-        <div className="rehearsal-public-result">{die}<p>{description}</p></div>
-      </article>
-    </div>
-    <div className="rehearsal-controls">
-      {step === "host" && <fieldset className="rehearsal-verdict">
-        <legend>Try the demo host desk</legend>
-        <p>“A magnifying glass” fits this clue. Try either verdict to see the outcome.</p>
-        <div>{(["pass", "fail"] as const).map(choice => <Button key={choice} ref={choice === "pass" ? firstVerdict : undefined}
-          variant="secondary" aria-pressed={verdict === choice} onClick={() => setVerdict(choice)}>
-          {choice === "pass" ? "Pass" : "Fail"}
-        </Button>)}</div>
-      </fieldset>}
-      <div className="rehearsal-actions">
-        <Button ref={primaryAction} onClick={advance} aria-disabled={rolling || waitingForChoice}>{labels[step]}</Button>
-        {step !== "ready" && step !== "complete" && <Button variant="ghost" onClick={reset}>Restart demo</Button>}
-      </div>
-      <span className="visually-hidden" role="status" aria-atomic="true">{description}</span>
-    </div>
+    <RecordedStep key={activeChapter.clip} chapter={activeChapter} playOnOpen={playOnOpen} onNext={nextChapter}/>
   </section>;
 }

@@ -9,6 +9,8 @@ export type State = {
   round: number; maxRounds: number; currentIndex: number; heistFromRound: number | null;
   turnStatus: 'awaiting-roll' | 'rolling' | 'challenge' | 'awaiting-verdict' | 'card-action' | 'ready';
   rollEvent?: RollEvent | null;
+  /** Last committed landing of the single shared board marker (zero-based). */
+  boardPosition?: number;
   deadline: number | null; challenge: Challenge | null; lastRoll: number | null; paused: boolean;
   pauseRemaining: number | null; requests: Record<string, string>;
   resolutions: Array<{ playerId: string; targetId: string; status: string; message: string }>;
@@ -48,6 +50,19 @@ export function createGame(id: string, roomCode: string, roster: Array<{ name: s
 function randomIndex(size: number, rng: () => number): number { const n = rng(); check(Number.isFinite(n) && n >= 0 && n < 1, 'Random source must return a value from 0 up to 1.'); return Math.floor(n * size); }
 function note(s: State, now: number, kind: string, message: string) { s.lastOutcome = { kind, message }; s.log.push({ at: now, message }); }
 function unresolved(s: State) { return s.turnStatus === 'challenge' || s.turnStatus === 'awaiting-verdict'; }
+function sharedPosition(s: State): number {
+  if (s.boardPosition !== undefined) return s.boardPosition;
+  // Older saves tracked one position per detective and cleared rollEvent on handoff.
+  if (s.rollEvent) return s.turnStatus === 'rolling' ? s.rollEvent.from : s.rollEvent.to;
+  for (let i = s.log.length - 1; i >= 0; i--) {
+    const landed = /^([\s\S]+) rolled [1-6](?: and |, )/.exec(s.log[i].message);
+    if (!landed) continue;
+    const matches = s.players.filter(player => player.name === landed[1]);
+    if (matches.length === 1) return matches[0].position;
+    break;
+  }
+  return s.players[s.currentIndex]?.position ?? 0;
+}
 function beginTurn(s: State, now: number) {
   const p = s.players[s.currentIndex]; p.stealUsed = false;
   s.turnStatus = p.gift === null ? 'awaiting-roll' : 'card-action'; s.challenge = null; s.lastRoll = null; s.rollEvent = null; s.deadline = now + s.settings.turnSeconds * 1000;
@@ -56,7 +71,7 @@ function finishRoll(s: State, now: number, rng: () => number) {
   const event = s.rollEvent;
   check(event && event.playerId === s.players[s.currentIndex]?.id, 'The rolling detective is missing.');
   const p = s.players[s.currentIndex];
-  s.lastRoll = event.value; p.position = event.to;
+  s.lastRoll = event.value; p.position = event.to; s.boardPosition = event.to;
   const space = SPACE_TYPES[p.position];
   if (space === 'vault') { reveal(p); s.turnStatus = 'card-action'; s.deadline = now + s.settings.turnSeconds * 1000; note(s, now, 'vault', p.name + ' rolled ' + event.value + ' and received gift #' + p.gift + '.'); }
   else if (space === 'glitch') {
@@ -110,6 +125,7 @@ export function applyCommand(state: State, command: any, actor: Actor, now = Dat
     return fresh;
   }
   const s = structuredClone(state);
+  if (s.phase === 'board') s.boardPosition = sharedPosition(s);
   if (!s.paused && s.deadline !== null && now >= s.deadline) {
     if (s.phase === 'board' && s.turnStatus === 'rolling') finishRoll(s, now, rng);
     else if (s.phase === 'board' && s.turnStatus === 'challenge') { s.turnStatus = 'awaiting-verdict'; s.deadline = null; }
@@ -144,12 +160,13 @@ export function applyCommand(state: State, command: any, actor: Actor, now = Dat
       for (let i = order.length - 1; i > 0; i--) { const j = randomIndex(i + 1, rng); [order[i], order[j]] = [order[j], order[i]]; }
       const shift = 1 + randomIndex(order.length - 1, rng);
       for (let i = 0; i < order.length; i++) s.players[order[i]].allocation = s.players[order[(i + shift) % order.length]].contributed;
-      s.phase = 'board'; s.round = 1; s.currentIndex = 0; beginTurn(s, now); note(s, now, 'start', 'The investigation begins. Gift allocations are sealed.'); break;
+      s.phase = 'board'; s.round = 1; s.currentIndex = 0; s.boardPosition = 0; beginTurn(s, now); note(s, now, 'start', 'The investigation begins. Gift allocations are sealed.'); break;
     }
     case 'roll': {
       const p = current(); check(p.gift === null && s.turnStatus === 'awaiting-roll', 'Only a detective without a gift may roll once on their turn.');
       const value = 1 + randomIndex(6, rng);
-      s.rollEvent = { id: `${s.round}-${p.id}-${s.revision}-${now}`, playerId: p.id, from: p.position, to: (p.position + value) % SPACE_TYPES.length, value, startedAt: now, revealAt: now + ROLL_DURATION_MS };
+      const from = sharedPosition(s);
+      s.rollEvent = { id: `${s.round}-${p.id}-${s.revision}-${now}`, playerId: p.id, from, to: (from + value) % SPACE_TYPES.length, value, startedAt: now, revealAt: now + ROLL_DURATION_MS };
       s.turnStatus = 'rolling'; s.lastRoll = null; s.deadline = s.rollEvent.revealAt;
       note(s, now, 'rolling', p.name + ' is rolling the dice.');
       break;
@@ -216,7 +233,13 @@ export function applyCommand(state: State, command: any, actor: Actor, now = Dat
   s.revision++; return s;
 }
 export function publicView(state: State, playerId?: string, host = false): any {
-  const view: any = structuredClone(state); if (host) return view;
+  const view: any = structuredClone(state);
+  if (state.phase === 'board') {
+    view.boardPosition = sharedPosition(state);
+    // Already-open versions of the board read the active detective's position.
+    if (view.players[view.currentIndex]) view.players[view.currentIndex].position = view.boardPosition;
+  }
+  if (host) return view;
   delete view.pickups;
   for (const player of view.players) { delete player.allocation; if (player.id !== playerId) { delete player.contributed; player.cardCount = player.cards.length; delete player.cards; } }
   view.challengeBank = view.challengeBank.map(({ id, prompt, duration }: Challenge) => ({ id, prompt, duration }));

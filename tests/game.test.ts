@@ -81,7 +81,7 @@ test('rolls require the current ungifted player; gifted players keep scheduled c
   assert.throws(() => applyCommand(next, { type: 'roll' }, player('p2')), /without a gift/);
 });
 test('glitches keep gifts pending and cap hands at two cards', () => {
-  let s = started(); s.players[0].position = 2; s.players[0].cards = ['steal', 'firewall'];
+  let s = started(); s.boardPosition = 2; s.players[0].cards = ['steal', 'firewall'];
   s = completedRoll(s, player('p1'), 2000, () => 0);
   assert.equal(s.players[0].gift, null); assert.equal(s.players[0].cards.length, 2); assert.equal(s.turnStatus, 'ready');
 });

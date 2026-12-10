@@ -270,7 +270,7 @@ export default function GameApp(){
        </div>
       </div>
      </div>
-     <figcaption className="track-caption"><span>{landingSpace?`Rolled ${shownRoll}. Landed on space ${landingSpace}.`:'Select a space to read its rule.'}</span>{next&&<span>Up next <strong>{next.name}</strong></span>}{action}</figcaption>
+     <figcaption className="track-caption"><span>{landingSpace?`Rolled ${shownRoll}. Landed on space ${landingSpace}.`:g.turnStatus==="awaiting-roll"?`Roll from space ${String(rollView.position+1).padStart(2,"0")}.`:'Select a space to read its rule.'}</span>{next&&<span>Up next <strong>{next.name}</strong></span>}{action}</figcaption>
      {Object.entries(spaces).map(([kind,space])=><dialog className={'space-rule space-'+kind} id={'rule-'+kind} key={kind} aria-labelledby={'rule-title-'+kind}>
       <div className="rule-face"><Icon name={space.icon}/><h2 id={'rule-title-'+kind}>{labels[kind]}</h2><p>{space.rule}</p><form method="dialog"><Button type="submit">Back to the board</Button></form></div>
      </dialog>)}
@@ -297,7 +297,7 @@ export default function GameApp(){
     <Stat value={g.round+' / '+g.maxRounds} label="Round"/><Stat value={g.players.filter(player=>player.gift!==null).length+' / '+g.players.length} label="Gifts revealed"/>
     <Badge tone={g.paused?'gold':'green'}>{g.paused?'Game paused':inMotion?'Dice in motion':heist&&g.phase==='board'?'Heist active':phases[g.phase]}</Badge>
    </div></div>
-   {canRollHere&&<section className="board-your-turn"><div><strong>It’s your turn, {me?.name}.</strong><span>Roll to move your marker.</span></div><Button disabled={busy} onClick={()=>void cmd('roll')}>{busy?'Starting roll…':'Roll the dice'}</Button></section>}
+   {canRollHere&&<section className="board-your-turn"><div><strong>It’s your turn, {me?.name}.</strong><span>Roll to move the shared marker.</span></div><Button disabled={busy} onClick={()=>void cmd('roll')}>{busy?'Starting roll…':'Roll the dice'}</Button></section>}
    {g.phase==='board'?<div className="board-layout">
     {renderBoardTrack()}
     {Owners({compact:true})}

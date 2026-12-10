@@ -11,7 +11,9 @@ npm ci
 npm run dev
 ```
 
-Open [How to Play on localhost](http://localhost:3000/how-to-play). The guide and its interactive practice round run without a database, a sign-in or a live event. Players can also open **How to play** from the game. The practice uses sample detectives and gifts.
+Open [How to Play on localhost](http://localhost:3000/how-to-play) or select **How to play** in the game. Three recordings show the player, host and live board during a sample round. Each clip ends with a question. Practice runs without a database, sign-in or live event.
+
+All detectives move one shared marker. If Mei rolls 4 from space 01 and lands on 05, Jo starts on 05. A roll of 2 moves through 06 and lands on 07. After 12 the marker continues on 01.
 
 ## Run a local game
 

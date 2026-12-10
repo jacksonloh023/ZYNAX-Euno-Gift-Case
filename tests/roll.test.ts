@@ -62,3 +62,50 @@ test('the marker advances exactly one numbered space per pip, including across s
   }
  }
 });
+
+test('the next detective rolls from the shared landing, including across rounds and skipped turns', () => {
+  const four = applyCommand(start(), {type: 'roll'}, p1, 2000, () => .5);
+  const clue = applyCommand(four, {type: 'tick'}, host, four.deadline!, () => 0);
+  assert.equal(clue.boardPosition, 4); // space 05
+  const failed = applyCommand(clue, {type: 'verdict', result: 'fail'}, host, 6000);
+  const handoff = applyCommand(failed, {type: 'next'}, host, 6001);
+  const p2 = {role: 'player' as const, playerId: 'p2'};
+  for (const view of [publicView(handoff), publicView(handoff, 'p2'), publicView(handoff, undefined, true)]) {
+    assert.equal(rollVisual(view, 6002).position, 4);
+    assert.equal(view.players[view.currentIndex].position, 4);
+    assert.equal(view.lastRoll, null);
+  }
+  const two = applyCommand(handoff, {type: 'roll'}, p2, 6100, () => .2);
+  assert.deepEqual([two.rollEvent?.from, two.rollEvent?.value, two.rollEvent?.to], [4, 2, 6]);
+  const landed = applyCommand(two, {type: 'tick'}, host, two.deadline!);
+  const roundTwo = applyCommand(landed, {type: 'next'}, host, 10000);
+  assert.equal(roundTwo.round, 2);
+  assert.equal(rollVisual(roundTwo, 10000).position, 6);
+  const cardTurn = applyCommand(roundTwo, {type: 'next'}, host, 10001);
+  assert.equal(cardTurn.turnStatus, 'card-action');
+  const nextRound = applyCommand(cardTurn, {type: 'next'}, host, 10002);
+  const six = applyCommand(nextRound, {type: 'roll'}, p1, 10003, () => .99);
+  assert.deepEqual([six.rollEvent?.from, six.rollEvent?.to], [6, 0]);
+  assert.equal(rollVisual(handoff, 11000).position, 4); // saved undo snapshot
+  const fresh = applyCommand(six, {type: 'restart', confirmation: 'RESTART'}, host, 11001);
+  assert.equal(applyCommand(fresh, {type: 'start'}, host, 11002).boardPosition, 0);
+});
+
+test('an older in-flight throw and a saved handoff keep the last actual landing', () => {
+  const oldRoll = applyCommand(start(), {type: 'roll'}, p1, 2000, () => .5);
+  delete oldRoll.boardPosition;
+  const paused = applyCommand(oldRoll, {type: 'pause'}, host, 2500);
+  assert.equal(paused.boardPosition, 0);
+  const resumed = applyCommand(paused, {type: 'resume'}, host, 6500);
+  const landed = applyCommand(resumed, {type: 'tick'}, host, resumed.deadline!, () => 0);
+  assert.equal(landed.boardPosition, 4);
+  const judged = applyCommand(landed, {type: 'verdict', result: 'pass'}, host, 10000);
+  const oldNext = applyCommand(judged, {type: 'next'}, host, 10001);
+  delete oldNext.boardPosition;
+  assert.equal(oldNext.rollEvent, null);
+  assert.equal(oldNext.players[1].position, 0);
+  assert.equal(publicView(oldNext).boardPosition, 4);
+  assert.equal(oldNext.boardPosition, undefined); // reading it never writes to the event
+  const nextRoll = applyCommand(oldNext, {type: 'roll'}, host, 10002, () => .2);
+  assert.deepEqual([nextRoll.rollEvent?.from, nextRoll.rollEvent?.to], [4, 6]);
+});
