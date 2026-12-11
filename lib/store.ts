@@ -5,6 +5,7 @@ import type { State } from "@/lib/game";
 import { restoreStealRecap } from './legacy-steal-recap';
 import { Client, neon } from '@neondatabase/serverless';
 import type { IdentityContext } from './access';
+import { prepareSessionAdmission, type SessionPrincipal } from './session-policy';
 
 // Tests use their own key, while production and its projector share `event`.
 const EVENT_KEY = process.env.GAME_STORE_KEY || "event";
@@ -74,6 +75,51 @@ function decodeGame(row: GameRow): StoredGame {
     auth: JSON.parse(row.auth) as PrivateAuth,
     history,
   };
+}
+
+function credentialForAccount(auth: PrivateAuth, principal: SessionPrincipal): Partial<PrivateAuth> | null {
+  if (principal.role === 'host') return {hostCodeHash: auth.hostCodeHash};
+  if (principal.role === 'player') {
+    const entry = auth.playerCodes.find(player => player.id === principal.playerId);
+    return entry ? {playerCodes: [entry]} : null;
+  }
+  const entry = auth.viewers?.find(viewer => viewer.id === principal.viewerId && viewer.enabled);
+  return entry ? {viewers: [entry]} : null;
+}
+
+/** Compare only this account's credential and devices; merge into the latest event row. */
+export async function commitSession(previous: StoredGame, incoming: Session, presentedHash: string | null, now: number): Promise<StoredGame | null> {
+  const {principal, devices, active, replacementIndex} = prepareSessionAdmission(previous.auth.sessions, incoming, presentedHash, now);
+  const credential = credentialForAccount(previous.auth, principal);
+  if (!credential) return null;
+  const rotatedHash = replacementIndex < 0 ? null : active[replacementIndex].hash;
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('DATABASE_URL is not configured');
+  // Both subqueries read the UPDATE target's auth. When a concurrent writer
+  // commits, Postgres rechecks the predicate and merges against that newer row.
+  const [row] = await neon(url).query(`
+    UPDATE game_store AS game
+    SET revision = game.revision + 1,
+        state = jsonb_set(game.state::jsonb, '{revision}', to_jsonb(game.revision + 1))::text,
+        auth = jsonb_set(game.auth::jsonb, '{sessions}', (
+          SELECT COALESCE(jsonb_agg(device ORDER BY pos), '[]'::jsonb)
+          FROM (
+            SELECT device, pos,
+              min(pos) FILTER (WHERE device @> $3::jsonb AND device ->> 'hash' = $6::text) OVER () AS rotated_pos
+            FROM jsonb_array_elements(game.auth::jsonb -> 'sessions') WITH ORDINALITY AS entries(device, pos)
+            WHERE (device ->> 'expiresAt')::numeric > $5
+          ) AS active
+          WHERE pos IS DISTINCT FROM rotated_pos
+        ) || jsonb_build_array($7::jsonb))::text
+    WHERE game.key = $1 AND game.auth::jsonb @> $2::jsonb
+      AND (
+        SELECT COALESCE(jsonb_agg(device ORDER BY pos), '[]'::jsonb)
+        FROM jsonb_array_elements(game.auth::jsonb -> 'sessions') WITH ORDINALITY AS entries(device, pos)
+        WHERE device @> $3::jsonb AND (device ->> 'expiresAt')::numeric > $5
+      ) = $4::jsonb
+    RETURNING game.revision, game.state, game.auth, game.history
+  `, [EVENT_KEY, JSON.stringify(credential), JSON.stringify(principal), JSON.stringify(devices), now, rotatedHash, JSON.stringify(incoming)]);
+  return row ? decodeGame(row as GameRow) : null;
 }
 
 /** The database queues card writers on the event row, including writers on different Vercel instances. */

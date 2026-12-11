@@ -1,8 +1,8 @@
 import { applyCommand, createGame, hasPendingFinalRequests, publicView, type Challenge, type State } from "@/lib/game";
-import { commitGame, initializeGame, loadGame, updateCardGame, type PrivateAuth, type Session, type StoredGame } from "@/lib/store";
+import { commitGame, commitSession, initializeGame, loadGame, updateCardGame, type PrivateAuth, type Session, type StoredGame } from "@/lib/store";
 
 import { resolveIdentity as identity, updateViewerAccess } from "@/lib/access";
-import { admitSession, SessionCapacityError } from "@/lib/session-policy";
+import { SessionCapacityError } from "@/lib/session-policy";
 import { requestSessionHash } from "@/lib/session-token";
 import { restoreStealRecap } from "@/lib/legacy-steal-recap";
 
@@ -269,8 +269,7 @@ export async function POST(request: Request): Promise<Response> {
         }
         const token = randomToken();
         const tokenHash = await hash(token);
-        const sessions = admitSession(stored.auth.sessions, { ...session, hash: tokenHash, expiresAt: now + SESSION_MS }, sessionHash, now);
-        const saved = await commitGame(stored, { ...stored, auth: { ...stored.auth, sessions } });
+        const saved = await commitSession(stored, { ...session, hash: tokenHash, expiresAt: now + SESSION_MS }, sessionHash, now);
         if (!saved) continue;
         return json(projection(saved, tokenHash), 200, sessionCookie(request, token));
       }

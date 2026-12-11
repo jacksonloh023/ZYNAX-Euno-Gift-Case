@@ -1,5 +1,7 @@
 import type { State } from '../lib/game';
-import type { PrivateAuth, StoredGame } from '../lib/store';
+import type { PrivateAuth, Session, StoredGame } from '../lib/store';
+// @ts-ignore Node executes the TypeScript source through the test-only loader.
+import { admitSession } from '../lib/session-policy.ts';
 
 let current: StoredGame | null = null;
 let conflictOnceWith: StoredGame | undefined;
@@ -26,6 +28,22 @@ export async function updateCardGame(change: (stored: StoredGame) => StoredGame)
   const next = change(snapshot);
   if (next === snapshot) return snapshot;
   return commitGame(snapshot, next);
+}
+
+export async function commitSession(previous: StoredGame, incoming: Session, presentedHash: string | null, now: number): Promise<StoredGame | null> {
+  admitSession(previous.auth.sessions, incoming, presentedHash, now);
+  counts.commitAttempts++;
+  if (conflictOnceWith) {
+    current = conflictOnceWith;
+    conflictOnceWith = undefined;
+    return null;
+  }
+  if (!current) return null;
+  const sessions = admitSession(current.auth.sessions, incoming, presentedHash, now);
+  const revision = current.revision + 1;
+  current = {...current, revision, state: {...current.state, revision}, auth: {...current.auth, sessions}};
+  counts.successfulCommits++;
+  return structuredClone(current);
 }
 
 export async function commitGame(previous: StoredGame, next: StoredGame): Promise<StoredGame | null> {

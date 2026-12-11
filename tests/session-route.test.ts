@@ -17,8 +17,8 @@ const playerToken = '2'.repeat(64);
 const viewerToken = '3'.repeat(64);
 const expiresAt = () => Date.now() + 60 * 60 * 1000;
 const viewer = (value: string, id = 'v1'): Session => ({ hash: hash(value), role: 'viewer', viewerId: id, expiresAt: expiresAt() });
-function fixture(viewerCount = 0): StoredGame {
-  const initial = createGame('dummy-event', 'TEST', [{ name: 'Dummy A', contributed: 1 }, { name: 'Dummy B', contributed: 2 }], 1000);
+function fixture(viewerCount = 0, roster = [{ name: 'Dummy A', contributed: 1 }, { name: 'Dummy B', contributed: 2 }]): StoredGame {
+  const initial = createGame('dummy-event', 'TEST', roster, 1000);
   const state = applyCommand(initial, { type: 'start' }, { role: 'host' }, 1000, () => 0);
   state.revision = 12;
   state.paused = true;
@@ -34,7 +34,7 @@ function fixture(viewerCount = 0): StoredGame {
   ];
   return { revision: 12, state, history: [initial], auth: {
     hostCodeHash: hash('DUMMY-HOST'),
-    playerCodes: [{ id: 'p1', name: 'Dummy A', code: 'DUMMY-A' }, { id: 'p2', name: 'Dummy B', code: 'DUMMY-B' }],
+    playerCodes: state.players.map(({id, name}) => ({id, name, code: name.toUpperCase().replaceAll(' ', '-')})),
     viewers: [{ id: 'v1', name: 'Dummy projector', code: 'VIEW-DUMMY', enabled: true }],
     sessions,
   } };
@@ -249,6 +249,36 @@ test('a late card submission closes the final window and returns the already que
   assert.deepEqual(inspectMockStore().stored!.state.requests, {p2:'p1'});
 });
 
+test('52 simultaneous players each get one usable personal session on their first submission', async () => {
+  const roster = Array.from({length: 52}, (_, i) => ({name: 'Detective ' + (i + 1), contributed: i + 1}));
+  const before = fixture(1, roster);
+  before.auth.sessions = before.auth.sessions.filter(session => session.role !== 'player');
+  configureMockStore(before);
+
+  const replies = await Promise.all(before.auth.playerCodes.map(({code}) => post({type: 'join', code})));
+  const cookies = replies.map(reply => {
+    assert.equal(reply.status, 200);
+    const cookie = reply.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(cookie && /^euno_session=[a-f0-9]{64}$/.test(cookie));
+    return cookie;
+  });
+  assert.equal(new Set(cookies).size, roster.length);
+  const views = await Promise.all(cookies.map(async cookie => {
+    const response = await GET(new Request('https://game.test/api/game', {headers: {cookie}}));
+    assert.equal(response.status, 200);
+    return response.json();
+  }));
+  assert.deepEqual(views.map(view => [view.role, view.playerId]), before.auth.playerCodes.map(({id}) => ['player', id]));
+
+  const after = inspectMockStore().stored!;
+  assert.equal(after.revision, before.revision + roster.length);
+  assert.deepEqual(after.history, before.history);
+  assert.deepEqual(after.state, {...before.state, revision: after.revision});
+  assert.deepEqual({...after.auth, sessions: before.auth.sessions}, before.auth);
+  assert.deepEqual(after.auth.sessions.filter(session => session.role !== 'player'), before.auth.sessions);
+  assert.equal(after.auth.sessions.length, before.auth.sessions.length + roster.length);
+});
+
 test('route rejects a full viewer account without changing its cookie or stored game', async () => {
   const before = fixture(3);
   configureMockStore(before);
@@ -283,7 +313,7 @@ test('allowed route admission preserves host/player authority and all game progr
   assert.equal(after.stored!.auth.sessions.length, before.auth.sessions.length + 1);
 });
 
-test('a CAS conflict reloads capacity and never overwrites a concurrent session', async () => {
+test('a concurrent admission that fills the last slot preserves the other viewer session', async () => {
   const before = fixture(2);
   const concurrent = structuredClone(before);
   concurrent.revision++;
@@ -298,6 +328,19 @@ test('a CAS conflict reloads capacity and never overwrites a concurrent session'
   assert.equal(after.counts.successfulCommits, 0);
   assert.equal(after.counts.loads, 2);
   assert.deepEqual(after.stored, concurrent);
+});
+
+test('a viewer invitation revoked during sign-in cannot open a session', async () => {
+  const before = fixture();
+  const revoked = structuredClone(before);
+  revoked.auth.viewers![0].enabled = false;
+  revoked.state.revision = ++revoked.revision;
+  configureMockStore(before, {conflictOnceWith: revoked});
+
+  const response = await login();
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get('set-cookie'), null);
+  assert.deepEqual(inspectMockStore().stored, revoked);
 });
 
 test('same-principal route login rotates only that presented device at capacity', async () => {

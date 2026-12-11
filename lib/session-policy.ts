@@ -46,18 +46,13 @@ function samePrincipal(session: Session, principal: SessionPrincipal): boolean {
   return session.viewerId === principal.viewerId;
 }
 
-/**
- * Admit an already authenticated identity without evicting other devices.
- * A presented session can be rotated only within the same principal. Existing
- * above-limit collections may rotate that device, but cannot add another one.
- * The caller must commit the returned list with its normal revision check.
- */
-export function admitSession(
+/** Plan an admission against the active devices for this account only. */
+export function prepareSessionAdmission(
   sessions: readonly Session[],
   incoming: Session,
   presentedSessionHash: string | null,
   now: number,
-): Session[] {
+) {
   const principal = principalOf(incoming);
   if (!principal) throw new TypeError('A session requires a valid role and account identity.');
   if (!Number.isFinite(now) || !Number.isFinite(incoming.expiresAt) || incoming.expiresAt <= now) {
@@ -69,11 +64,16 @@ export function admitSession(
   const replacementIndex = presentedSessionHash === null ? -1 : active.findIndex(
     session => session.hash === presentedSessionHash && samePrincipal(session, principal),
   );
-  const count = active.filter(session => samePrincipal(session, principal)).length;
+  const devices = active.filter(session => samePrincipal(session, principal));
   const limit = SESSION_DEVICE_LIMITS[principal.role];
 
-  if (replacementIndex === -1 && count >= limit) throw new SessionCapacityError(principal, limit);
+  if (replacementIndex === -1 && devices.length >= limit) throw new SessionCapacityError(principal, limit);
+  return {principal, active, devices, replacementIndex};
+}
 
+/** Rotate only the presented device of the same account. Retain all other active sessions. */
+export function admitSession(sessions: readonly Session[], incoming: Session, presentedSessionHash: string | null, now: number): Session[] {
+  const {active, replacementIndex} = prepareSessionAdmission(sessions, incoming, presentedSessionHash, now);
   return [
     ...active.filter((_session, index) => index !== replacementIndex),
     { ...incoming },
